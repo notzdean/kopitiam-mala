@@ -73,6 +73,14 @@ class KopitiamMalaGame {
   private showShopModal = false;
   private dayEndMode = false;
   private activeActivity: 'mala' | 'photobooth' = 'mala';
+  private chatOpen = false;
+  private chatHistory: { role: 'user' | 'model'; text: string; links?: { title: string; uri: string }[] }[] = [
+    {
+      role: 'model',
+      text: 'Supper Kaki here! Ask me for real Singapore Mala spots, late-night supper, or photobooths near you!',
+    },
+  ];
+  private chatLoading = false;
 
   private lastFrameTime = performance.now();
 
@@ -163,6 +171,9 @@ class KopitiamMalaGame {
           class="photobooth-iframe"
         ></iframe>
       </div>
+
+      <button class="kaki-fab" id="btn-kaki-fab">💬 🇸🇬 Supper Kaki AI</button>
+      <aside class="kaki-drawer" id="kaki-drawer" style="display:none;"></aside>
     `;
 
     const canvas = document.getElementById('kopitiam-canvas') as HTMLCanvasElement;
@@ -189,6 +200,11 @@ class KopitiamMalaGame {
       this.dayEndMode = false;
       this.showShopModal = true;
       this.renderModal();
+    });
+
+    document.getElementById('btn-kaki-fab')!.addEventListener('click', () => {
+      this.chatOpen = !this.chatOpen;
+      this.renderKakiChat();
     });
 
     document.querySelectorAll('.activity-tab').forEach((btn) => {
@@ -1279,9 +1295,12 @@ class KopitiamMalaGame {
               ${r.notes.map((n) => `<div>• ${n}</div>`).join('')}
             </div>
 
-            <div id="receipt-reaction-text" style="background:#fff3cd;border:1px solid #bcaaa4;padding:6px;margin-bottom:10px;font-style:italic;">
+            <div id="receipt-reaction-text" style="background:#fff3cd;border:1px solid #bcaaa4;padding:6px;margin-bottom:6px;font-style:italic;">
               "${r.reaction}"
             </div>
+            <button class="pixel-btn" id="btn-speak-receipt" style="width:100%;margin-bottom:8px;font-size:11px;">
+              🔊 SPEAK CUSTOMER REVIEW (GEMINI VOICE)
+            </button>
 
             <div class="receipt-row" style="font-size:26px;font-weight:bold;">
               <span>NET EARNED:</span>
@@ -1296,6 +1315,30 @@ class KopitiamMalaGame {
       `;
 
       document.getElementById('btn-next-order')!.addEventListener('click', () => this.dismissReceipt());
+      document.getElementById('btn-speak-receipt')!.addEventListener('click', async (e) => {
+        const btn = e.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = '🔊 Generating Gemini Voice...';
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: this.lastReceipt?.reaction || r.reaction, voiceName: 'Puck' }),
+          });
+          const data = await res.json();
+          if (data?.audioDataUrl) {
+            const audio = new Audio(data.audioDataUrl);
+            await audio.play();
+            btn.textContent = '🔊 Played!';
+          } else {
+            btn.textContent = '🔊 Voice unavailable';
+          }
+        } catch {
+          btn.textContent = '🔊 Voice unavailable';
+        } finally {
+          btn.disabled = false;
+        }
+      });
       return;
     }
 
@@ -1422,6 +1465,97 @@ class KopitiamMalaGame {
     }
 
     layer.innerHTML = '';
+  }
+
+  private renderKakiChat(): void {
+    const drawer = document.getElementById('kaki-drawer')!;
+    if (!this.chatOpen) {
+      drawer.style.display = 'none';
+      return;
+    }
+    drawer.style.display = 'flex';
+
+    const msgsHtml = this.chatHistory
+      .map((m) => {
+        const linksHtml =
+          m.links && m.links.length > 0
+            ? `<div class="kaki-links">${m.links
+                .map((l) => `<a href="${l.uri}" target="_blank" rel="noopener">📍 ${l.title}</a>`)
+                .join('')}</div>`
+            : '';
+        return `<div class="kaki-msg ${m.role}"><div>${m.text}</div>${linksHtml}</div>`;
+      })
+      .join('');
+
+    drawer.innerHTML = `
+      <div class="kaki-header">
+        <span>🇸🇬 Supper Kaki (Search + Maps AI)</span>
+        <button class="pixel-btn" id="btn-kaki-close" style="padding:2px 8px;">✕</button>
+      </div>
+      <div class="kaki-messages" id="kaki-messages">
+        ${msgsHtml}
+        ${this.chatLoading ? `<div class="kaki-msg model">Thinking & checking Google Maps...</div>` : ''}
+      </div>
+      <div class="kaki-quick">
+        <button class="pixel-btn" data-kaki-q="Best late-night Mala near Bedok or Bugis?">🌶️ Best Mala SG</button>
+        <button class="pixel-btn" data-kaki-q="Trending Korean photobooths in Singapore?">📸 SG Photobooths</button>
+      </div>
+      <form class="kaki-form" id="kaki-form">
+        <input type="text" id="kaki-input" placeholder="Ask about SG Mala or spots..." ${
+          this.chatLoading ? 'disabled' : ''
+        } />
+        <button class="pixel-btn primary" type="submit" ${this.chatLoading ? 'disabled' : ''}>Ask</button>
+      </form>
+    `;
+
+    const msgBox = document.getElementById('kaki-messages')!;
+    msgBox.scrollTop = msgBox.scrollHeight;
+
+    document.getElementById('btn-kaki-close')!.addEventListener('click', () => {
+      this.chatOpen = false;
+      this.renderKakiChat();
+    });
+
+    drawer.querySelectorAll('[data-kaki-q]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.sendKakiMessage((b as HTMLElement).dataset.kakiQ!);
+      });
+    });
+
+    document.getElementById('kaki-form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('kaki-input') as HTMLInputElement;
+      const val = input.value.trim();
+      if (val) this.sendKakiMessage(val);
+    });
+  }
+
+  private async sendKakiMessage(text: string): Promise<void> {
+    if (this.chatLoading) return;
+    this.chatHistory.push({ role: 'user', text });
+    this.chatLoading = true;
+    this.renderKakiChat();
+
+    try {
+      const res = await fetch('/api/kaki-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          history: this.chatHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+        }),
+      });
+      const data = await res.json();
+      this.chatHistory.push({
+        role: 'model',
+        text: data.reply || data.error || 'Alamak, line busy!',
+        links: data.links || [],
+      });
+    } catch {
+      this.chatHistory.push({ role: 'model', text: 'Network error — try again!' });
+    } finally {
+      this.chatLoading = false;
+      this.renderKakiChat();
+    }
   }
 
   private loop(now: number): void {

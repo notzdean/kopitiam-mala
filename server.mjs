@@ -14,87 +14,255 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
 
-function readBody(req) {
+function readBody(req, maxBytes = 12 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    let data = '';
+    const chunks = [];
+    let size = 0;
     req.on('data', (chunk) => {
-      data += chunk;
-      if (data.length > 1e5) req.destroy();
+      size += chunk.length;
+      if (size > maxBytes) {
+        req.destroy();
+        reject(new Error('Payload too large'));
+        return;
+      }
+      chunks.push(chunk);
     });
-    req.on('end', () => resolve(data));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
 }
 
-async function handleGeminiReview(req, res) {
-  if (!GEMINI_API_KEY) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ reaction: null, source: 'fallback' }));
-    return;
-  }
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(obj));
+}
 
+function wrapPcm16AsWav(pcmBuffer, sampleRate = 24000, channels = 1) {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * channels * 2;
+  const blockAlign = channels * 2;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function stripDataUrlPrefix(dataUrl) {
+  const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl || '');
+  if (match) return { mimeType: match[1], data: match[2] };
+  return { mimeType: 'image/jpeg', data: dataUrl || '' };
+}
+
+async function callGemini(model, body) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      GEMINI_API_KEY
+    )}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }
+  );
+  const json = await res.json();
+  if (!res.ok) {
+    throw new Error(json?.error?.message || `Gemini HTTP ${res.status}`);
+  }
+  return json;
+}
+
+async function handleGeminiReview(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 200, { reaction: null, source: 'fallback' });
   try {
-    const raw = await readBody(req);
-    const payload = JSON.parse(raw || '{}');
+    const payload = JSON.parse((await readBody(req)) || '{}');
     const prompt = `You are ${payload.customerName} (${payload.customerTitle}) at a Singapore kopitiam Mala Xiang Guo stall (${payload.location}).
-You just ate the Mala bowl the hawker cooked for you.
-Stars: ${payload.stars}/5.
-Spice: ${payload.spice}.
-Wok quality: ${payload.wokQuality}.
-Scale trick caught: ${payload.trickCaught ? 'YES, caught hawker splashing water on scale!' : 'No'}.
-Notes: ${(payload.notes || []).join('; ')}.
+You just ate the Mala bowl cooked for you. Stars: ${payload.stars}/5. Spice: ${payload.spice}. Wok: ${payload.wokQuality}. Scale trick caught: ${payload.trickCaught ? 'YES' : 'No'}. Notes: ${(payload.notes || []).join('; ')}.
 Write a 1-sentence, punchy, authentic Singlish reaction (max 22 words). No hashtags.`;
 
-    const apiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        GEMINI_API_KEY
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 60, temperature: 0.9 },
-        }),
-      }
-    );
+    const data = await callGemini('gemini-2.5-flash', {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { maxOutputTokens: 70, temperature: 0.9 },
+    });
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+    sendJson(res, 200, { reaction: text, source: 'gemini' });
+  } catch {
+    sendJson(res, 200, { reaction: null, source: 'fallback' });
+  }
+}
 
-    if (!apiRes.ok) {
-      throw new Error(`Gemini HTTP ${apiRes.status}`);
+async function handleTts(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const text = (payload.text || '').trim();
+    if (!text) return sendJson(res, 400, { error: 'text required' });
+
+    const data = await callGemini('gemini-2.5-flash-preview-tts', {
+      contents: [{ parts: [{ text }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: payload.voiceName || 'Puck' },
+          },
+        },
+      },
+    });
+    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+    if (!part) throw new Error('No audio returned');
+    const wavBuf = wrapPcm16AsWav(Buffer.from(part.inlineData.data, 'base64'), 24000, 1);
+    sendJson(res, 200, { audioDataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}` });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleVisionRoast(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const { mimeType, data: b64 } = stripDataUrlPrefix(payload.imageBase64);
+    const data = await callGemini('gemini-2.5-flash', {
+      contents: [
+        {
+          parts: [
+            { inlineData: { mimeType, data: b64 } },
+            {
+              text: 'You are a hilarious Singaporean Gen-Z bestie looking at this SHIOK!CUTS photobooth strip. Comment on the actual poses, V-signs, expressions, and frame vibe in 2 short, funny Singlish sentences (max 35 words).',
+            },
+          ],
+        },
+      ],
+      generationConfig: { maxOutputTokens: 90, temperature: 0.9 },
+    });
+    const roast = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Confirm main character energy sia!';
+    sendJson(res, 200, { roast });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleNanoRemix(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const { mimeType, data: b64 } = stripDataUrlPrefix(payload.imageBase64);
+    const stylePrompts = {
+      neon_bugis:
+        'Restyle this photo into a vibrant cyberpunk Neon Bugis Street Singapore night market poster with glowing neon signs and retro 2000s film grain while keeping the exact people and poses.',
+      kopitiam_retro:
+        'Restyle this photo as a warm, nostalgic 1990s Singapore kopitiam editorial polaroid with warm tungsten lighting and subtle film grain while keeping the exact people and poses.',
+      y2k_cyber:
+        'Restyle this photo with glossy Y2K Harajuku/Singapore Pasar Malam holographic stickers, sparkles, and digicam flash aesthetic while keeping the exact people and poses.',
+    };
+    const prompt = stylePrompts[payload.style] || stylePrompts.neon_bugis;
+
+    const data = await callGemini('gemini-2.5-flash-image', {
+      contents: [
+        {
+          parts: [{ inlineData: { mimeType, data: b64 } }, { text: prompt }],
+        },
+      ],
+      generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+    });
+
+    const imgPart = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+    if (!imgPart) throw new Error('No image generated');
+    const outMime = imgPart.inlineData.mimeType || 'image/png';
+    sendJson(res, 200, { imageDataUrl: `data:${outMime};base64,${imgPart.inlineData.data}` });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleKakiChat(req, res) {
+  if (!GEMINI_API_KEY) {
+    return sendJson(res, 200, {
+      reply: 'Add GEMINI_API_KEY on Cloud Run to unlock live Google Search & Maps Singapore food recommendations!',
+      links: [],
+    });
+  }
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const contents = (payload.history || []).map((m) => ({
+      role: m.role === 'model' ? 'model' : 'user',
+      parts: [{ text: m.text }],
+    }));
+
+    const baseBody = {
+      systemInstruction: {
+        parts: [
+          {
+            text: 'You are "Supper Kaki", a friendly Singaporean local guide inside the Heng Heng Mala + SHIOK!CUTS app. Recommend real Singapore Mala spots, kopitiams, and photobooth hangouts concisely in warm Singlish (max 60 words).',
+          },
+        ],
+      },
+      contents,
+    };
+
+    let data;
+    try {
+      data = await callGemini('gemini-2.5-flash', {
+        ...baseBody,
+        tools: [{ googleSearch: {} }, { googleMaps: {} }],
+      });
+    } catch {
+      data = await callGemini('gemini-2.5-flash', {
+        ...baseBody,
+        tools: [{ googleSearch: {} }],
+      });
     }
 
-    const data = await apiRes.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+    const cand = data?.candidates?.[0];
+    const reply = cand?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || 'Shiok lah!';
+    const chunks = cand?.groundingMetadata?.groundingChunks || [];
+    const links = chunks
+      .map((c) => {
+        const src = c.web || c.maps;
+        return src?.uri ? { title: src.title || 'Google Place', uri: src.uri } : null;
+      })
+      .filter(Boolean)
+      .slice(0, 4);
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ reaction: text, source: 'gemini' }));
+    sendJson(res, 200, { reply, links });
   } catch (err) {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ reaction: null, source: 'fallback' }));
+    sendJson(res, 500, { error: err.message });
   }
 }
 
 const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
-  if (req.method === 'POST' && urlPath === '/api/review') {
-    await handleGeminiReview(req, res);
-    return;
-  }
-
+  if (req.method === 'POST' && urlPath === '/api/review') return handleGeminiReview(req, res);
+  if (req.method === 'POST' && urlPath === '/api/tts') return handleTts(req, res);
+  if (req.method === 'POST' && urlPath === '/api/vision-roast') return handleVisionRoast(req, res);
+  if (req.method === 'POST' && urlPath === '/api/nano-remix') return handleNanoRemix(req, res);
+  if (req.method === 'POST' && urlPath === '/api/kaki-chat') return handleKakiChat(req, res);
   if (req.method === 'GET' && urlPath === '/api/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, geminiConfigured: Boolean(GEMINI_API_KEY) }));
-    return;
+    return sendJson(res, 200, { ok: true, geminiConfigured: Boolean(GEMINI_API_KEY) });
   }
 
   const safePath = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(distDir, safePath === '/' ? 'index.html' : safePath);
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(filePath, 'index.html');
+  }
+  if (!fs.existsSync(filePath)) {
     filePath = path.join(distDir, 'index.html');
   }
 
@@ -107,5 +275,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Heng Heng Mala server running on port ${PORT} (Gemini: ${Boolean(GEMINI_API_KEY)})`);
+  console.log(`SG Gen-Z Hangout server running on port ${PORT} (Gemini: ${Boolean(GEMINI_API_KEY)})`);
 });

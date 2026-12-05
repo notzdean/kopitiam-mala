@@ -88,6 +88,12 @@ export const StripStudio: React.FC<StripStudioProps> = ({
     'frames'
   );
   const [frameCategory, setFrameCategory] = useState<FrameCategory | 'all'>('all');
+
+  // Gemini AI Studio Magic states (Vision Roast + TTS + Nano Banana Remix)
+  const [aiRoastText, setAiRoastText] = useState<string | null>(null);
+  const [aiRoastLoading, setAiRoastLoading] = useState(false);
+  const [aiRemixUrl, setAiRemixUrl] = useState<string | null>(null);
+  const [aiRemixLoading, setAiRemixLoading] = useState(false);
   const [stickerCategory, setStickerCategory] = useState<'all' | 'makan' | 'icons' | 'singlish'>(
     'all'
   );
@@ -241,6 +247,80 @@ export const StripStudio: React.FC<StripStudioProps> = ({
   const flashToast = (msg: string) => {
     setExportSuccessMsg(msg);
     setTimeout(() => setExportSuccessMsg(null), 3500);
+  };
+
+  const renderCurrentStripJpeg = async (): Promise<string> => {
+    const c = document.createElement('canvas');
+    await renderStripToCanvas(c, {
+      layout,
+      frame: selectedFrame,
+      filter: selectedFilter,
+      shots,
+      placedStickers,
+      caption,
+      showDateStamp,
+      showSgTimestamp,
+      lens05xVignette,
+    });
+    return c.toDataURL('image/jpeg', 0.85);
+  };
+
+  const handleAiBestieRoast = async () => {
+    if (aiRoastLoading) return;
+    setAiRoastLoading(true);
+    setAiRoastText(null);
+    try {
+      const imageBase64 = await renderCurrentStripJpeg();
+      const res = await fetch('/api/vision-roast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64 }),
+      });
+      const data = await res.json();
+      const roast = data.roast || data.error || 'Confirm main character energy!';
+      setAiRoastText(roast);
+
+      // Speak the roast using Gemini TTS
+      const ttsRes = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: roast, voiceName: 'Aoede' }),
+      });
+      const ttsData = await ttsRes.json();
+      if (ttsData?.audioDataUrl) {
+        new Audio(ttsData.audioDataUrl).play().catch(() => {});
+      }
+    } catch {
+      setAiRoastText('Alamak, AI bestie busy — try again!');
+    } finally {
+      setAiRoastLoading(false);
+    }
+  };
+
+  const handleNanoBananaRemix = async (style: 'neon_bugis' | 'kopitiam_retro' | 'y2k_cyber') => {
+    if (aiRemixLoading) return;
+    setAiRemixLoading(true);
+    setAiRemixUrl(null);
+    try {
+      const firstShot = shots.find((s) => Boolean(s));
+      const imageBase64 = firstShot?.primaryDataUrl || (await renderCurrentStripJpeg());
+      const res = await fetch('/api/nano-remix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64, style }),
+      });
+      const data = await res.json();
+      if (data.imageDataUrl) {
+        setAiRemixUrl(data.imageDataUrl);
+        flashToast('🍌 Nano Banana Remix ready!');
+      } else {
+        flashToast(data.error || 'Remix unavailable');
+      }
+    } catch {
+      flashToast('Remix failed — check Gemini API key');
+    } finally {
+      setAiRemixLoading(false);
+    }
   };
 
   const handleDownloadPng = async () => {
@@ -830,6 +910,84 @@ export const StripStudio: React.FC<StripStudioProps> = ({
                 ✓ {exportSuccessMsg}
               </div>
             )}
+
+            {/* Gemini AI Vision Roast + TTS + Nano Banana Image Remix */}
+            <div className="mt-2 p-4 rounded-2xl bg-gradient-to-br from-[#1f1630] to-[#131826] border border-purple-400/35 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-display font-extrabold text-purple-200">
+                  ✨ GEMINI AI STUDIO MAGIC
+                </span>
+                <button
+                  type="button"
+                  disabled={aiRoastLoading}
+                  onClick={handleAiBestieRoast}
+                  className="px-3 py-1.5 rounded-full bg-pink-500/25 hover:bg-pink-500/40 border border-pink-400/50 text-xs font-bold text-pink-100 cursor-pointer disabled:opacity-50"
+                >
+                  {aiRoastLoading ? '🔍 Analyzing...' : '🔍 Bestie Roast + 🔊 Speak'}
+                </button>
+              </div>
+
+              {aiRoastText && (
+                <div className="p-2.5 rounded-xl bg-black/35 border border-pink-400/30 text-xs text-pink-100 italic">
+                  "{aiRoastText}"
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-amber-300">
+                  🍌 Nano Banana AI Style Remix:
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={aiRemixLoading}
+                    onClick={() => handleNanoBananaRemix('neon_bugis')}
+                    className="px-2 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    🌃 Neon Bugis
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiRemixLoading}
+                    onClick={() => handleNanoBananaRemix('kopitiam_retro')}
+                    className="px-2 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    ☕ Retro Kopitiam
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiRemixLoading}
+                    onClick={() => handleNanoBananaRemix('y2k_cyber')}
+                    className="px-2 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    💿 Y2K Cyber
+                  </button>
+                </div>
+              </div>
+
+              {aiRemixLoading && (
+                <div className="text-xs text-amber-200 animate-pulse">
+                  🍌 Nano Banana is restyling your photo...
+                </div>
+              )}
+
+              {aiRemixUrl && (
+                <div className="space-y-2">
+                  <img
+                    src={aiRemixUrl}
+                    alt="Nano Banana Remix"
+                    className="w-full max-h-64 object-contain rounded-xl border border-amber-400/40 bg-black/40"
+                  />
+                  <a
+                    href={aiRemixUrl}
+                    download={`shiok-cuts-remix-${Date.now()}.png`}
+                    className="block text-center py-2 rounded-xl bg-amber-400 text-black font-bold text-xs"
+                  >
+                    ⬇️ Download AI Remix
+                  </a>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
