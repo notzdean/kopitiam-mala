@@ -38,6 +38,65 @@ body {
   gap: 8px;
 }
 
+/* Top Activity Switcher (Mala vs SHIOK!CUTS Photobooth) */
+.activity-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 6px 12px;
+}
+
+.activity-brand {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.4px;
+}
+
+.activity-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.activity-tab {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.activity-tab.active[data-activity='mala'] {
+  background: linear-gradient(135deg, #b91c1c, #ea580c);
+  border-color: #facc15;
+  color: #ffffff;
+}
+
+.activity-tab.active[data-activity='photobooth'] {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  border-color: #f9a8d4;
+  color: #ffffff;
+}
+
+.photobooth-iframe {
+  width: 100%;
+  height: calc(100vh - 82px);
+  min-height: 680px;
+  border: 2px solid #334155;
+  border-radius: 14px;
+  background: #09090d;
+}
+
 /* Top Hawker Marquee HUD */
 .hud-bar {
   display: flex;

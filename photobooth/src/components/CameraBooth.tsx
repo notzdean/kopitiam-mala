@@ -1,0 +1,946 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  FlipHorizontal,
+  ImagePlus,
+  RefreshCw,
+  Sparkles,
+  Timer,
+  Trash2,
+  Volume2,
+  VolumeX,
+  ArrowRight,
+  SwitchCamera,
+  Hand,
+  Mic,
+  MicOff,
+} from 'lucide-react';
+import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { FILTER_PRESETS } from '../data/filters';
+import { CapturedShot, FilterPreset, StripLayoutSpec } from '../types/photobooth';
+import { generateDemoShots } from '../utils/demoPoses';
+import { playCountdownBeep, playShutterSound } from '../utils/soundEffects';
+
+interface CameraBoothProps {
+  layout: StripLayoutSpec;
+  selectedFilter: FilterPreset;
+  onSelectFilter: (f: FilterPreset) => void;
+  shots: (CapturedShot | undefined)[];
+  onUpdateShots: (shots: (CapturedShot | undefined)[]) => void;
+  showDateStamp: boolean;
+  onToggleDateStamp: () => void;
+  lens05xVignette: boolean;
+  onToggleLens05x: () => void;
+  onProceedToStudio: () => void;
+}
+
+export const CameraBooth: React.FC<CameraBoothProps> = ({
+  layout,
+  selectedFilter,
+  onSelectFilter,
+  shots,
+  onUpdateShots,
+  showDateStamp,
+  onToggleDateStamp,
+  lens05xVignette,
+  onToggleLens05x,
+  onProceedToStudio,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [mirrored, setMirrored] = useState(true);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [timerSeconds, setTimerSeconds] = useState<3 | 5 | 10>(3);
+  const [soundOn, setSoundOn] = useState(true);
+
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [activeTargetSlot, setActiveTargetSlot] = useState<number | null>(null);
+  const [isAutoShooting, setIsAutoShooting] = useState(false);
+  const [flashActive, setFlashActive] = useState(false);
+  const [uploadSlotIndex, setUploadSlotIndex] = useState<number | null>(null);
+
+  // Hands-free Auto-Capture: V-Sign (MediaPipe) + "Cheers!" Voice (Web Speech API)
+  const [vSignEnabled, setVSignEnabled] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [triggerBanner, setTriggerBanner] = useState<string | null>(null);
+  const [handModelReady, setHandModelReady] = useState(false);
+  const lastSnapAtRef = useRef<number>(0);
+  const isShootingRef = useRef(false);
+  isShootingRef.current = isAutoShooting;
+
+  const shotsRef = useRef(shots);
+  shotsRef.current = shots;
+
+  const startCamera = useCallback(async (facing: 'user' | 'environment') => {
+    setCameraError(null);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraReady(false);
+      setCameraError('Camera API unavailable in this browser. Use Demo Poses or Upload Photos!');
+      return;
+    }
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: facing,
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
+        audio: false,
+      });
+      streamRef.current = mediaStream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = mediaStream;
+        await videoRef.current.play().catch(() => {});
+      }
+      setCameraReady(true);
+    } catch {
+      setCameraReady(false);
+      setCameraError(
+        'No webcam detected or camera permission declined — try Demo Poses or upload photos below!'
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    startCamera(facingMode);
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, [facingMode, startCamera]);
+
+  const grabVideoFrame = useCallback((): string | null => {
+    const video = videoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 960;
+    canvas.height = 720;
+    const ctx = canvas.getContext('2d')!;
+
+    const vRatio = video.videoWidth / video.videoHeight;
+    const targetRatio = canvas.width / canvas.height;
+    let sx = 0;
+    let sy = 0;
+    let sw = video.videoWidth;
+    let sh = video.videoHeight;
+
+    if (vRatio > targetRatio) {
+      sw = video.videoHeight * targetRatio;
+      sx = (video.videoWidth - sw) / 2;
+    } else {
+      sh = video.videoWidth / targetRatio;
+      sy = (video.videoHeight - sh) / 2;
+    }
+
+    ctx.save();
+    if (mirrored) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+    return canvas.toDataURL('image/jpeg', 0.92);
+  }, [mirrored]);
+
+  const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+  const captureSingleSlotWithCountdown = useCallback(
+    async (slotIndex: number): Promise<boolean> => {
+      setActiveTargetSlot(slotIndex);
+
+      // Count down to 1
+      for (let sec: number = timerSeconds; sec >= 1; sec--) {
+        setCountdown(sec);
+        if (soundOn) playCountdownBeep(sec === 1);
+        if (sec > 1) {
+          await sleep(1000);
+        } else {
+          // During final second, grab 3 pre-shutter burst frames for Live Strip GIF!
+          const burst: string[] = [];
+          await sleep(340);
+          const f1 = grabVideoFrame();
+          if (f1) burst.push(f1);
+          await sleep(220);
+          const f2 = grabVideoFrame();
+          if (f2) burst.push(f2);
+          await sleep(220);
+          const f3 = grabVideoFrame();
+          if (f3) burst.push(f3);
+          await sleep(220);
+
+          const primary = grabVideoFrame();
+          setCountdown(null);
+          if (!primary) return false;
+
+          if (soundOn) playShutterSound();
+          setFlashActive(true);
+          setTimeout(() => setFlashActive(false), 380);
+
+          burst.push(primary);
+          const next = [...shotsRef.current];
+          next[slotIndex] = {
+            id: `shot-${Date.now()}-${slotIndex}`,
+            primaryDataUrl: primary,
+            burstDataUrls: burst,
+            timestamp: Date.now(),
+          };
+          onUpdateShots(next);
+          return true;
+        }
+      }
+      return false;
+    },
+    [grabVideoFrame, onUpdateShots, soundOn, timerSeconds]
+  );
+
+  const triggerHandsFreeSnap = useCallback(
+    async (reasonLabel: string) => {
+      const now = Date.now();
+      if (isShootingRef.current || now - lastSnapAtRef.current < 2600) return;
+      lastSnapAtRef.current = now;
+
+      let targetSlot = shotsRef.current.findIndex((s) => !s);
+      if (targetSlot < 0) targetSlot = 0;
+
+      setTriggerBanner(reasonLabel);
+      setIsAutoShooting(true);
+      setActiveTargetSlot(targetSlot);
+
+      // Quick 1-second burst snap so the pose is captured cleanly!
+      if (soundOn) playCountdownBeep(true);
+      await sleep(350);
+      const burst: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const bf = grabVideoFrame();
+        if (bf) burst.push(bf);
+        await sleep(160);
+      }
+      const primary = grabVideoFrame();
+      if (primary) {
+        if (soundOn) playShutterSound();
+        setFlashActive(true);
+        setTimeout(() => setFlashActive(false), 380);
+        burst.push(primary);
+        const next = [...shotsRef.current];
+        next[targetSlot] = {
+          id: `shot-${Date.now()}-${targetSlot}`,
+          primaryDataUrl: primary,
+          burstDataUrls: burst,
+          timestamp: Date.now(),
+        };
+        onUpdateShots(next);
+      }
+
+      setActiveTargetSlot(null);
+      setIsAutoShooting(false);
+      setTimeout(() => setTriggerBanner(null), 1600);
+    },
+    [grabVideoFrame, onUpdateShots, soundOn]
+  );
+
+  // V-Sign Hand Gesture Detection via MediaPipe HandLandmarker
+  useEffect(() => {
+    if (!vSignEnabled || !cameraReady) return;
+    let cancelled = false;
+    let landmarker: HandLandmarker | null = null;
+    let rafId = 0;
+    let vHoldCount = 0;
+    let lastCheck = 0;
+
+    const isVSign = (lm: { x: number; y: number }[]) => {
+      if (!lm || lm.length < 21) return false;
+      const indexUp = lm[8].y < lm[6].y - 0.03;
+      const middleUp = lm[12].y < lm[10].y - 0.03;
+      const ringCurled = lm[16].y > lm[14].y - 0.01;
+      const pinkyCurled = lm[20].y > lm[18].y - 0.01;
+      const spread = Math.hypot(lm[8].x - lm[12].x, lm[8].y - lm[12].y) > 0.055;
+      return indexUp && middleUp && ringCurled && pinkyCurled && spread;
+    };
+
+    (async () => {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm'
+        );
+        if (cancelled) return;
+        landmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'GPU',
+          },
+          runningMode: 'VIDEO',
+          numHands: 2,
+        });
+        if (cancelled) {
+          landmarker.close();
+          return;
+        }
+        setHandModelReady(true);
+
+        const loop = (now: number) => {
+          if (cancelled) return;
+          rafId = requestAnimationFrame(loop);
+          if (now - lastCheck < 110 || isShootingRef.current) return;
+          lastCheck = now;
+          const video = videoRef.current;
+          if (!video || video.readyState < 2 || !landmarker) return;
+
+          const res = landmarker.detectForVideo(video, now);
+          const detected = res.landmarks?.some((hand) => isVSign(hand)) ?? false;
+          if (detected) {
+            vHoldCount++;
+            if (vHoldCount >= 2) {
+              vHoldCount = 0;
+              triggerHandsFreeSnap('✌️ V-SIGN! SNAPPING!');
+            }
+          } else {
+            vHoldCount = 0;
+          }
+        };
+        rafId = requestAnimationFrame(loop);
+      } catch {
+        setHandModelReady(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      setHandModelReady(false);
+      landmarker?.close();
+    };
+  }, [vSignEnabled, cameraReady, triggerHandsFreeSnap]);
+
+  // "Cheers!" Voice Auto-Capture via Web Speech API
+  useEffect(() => {
+    if (!voiceEnabled) return;
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      setTriggerBanner('🎙️ Voice recognition not supported in this browser');
+      setVoiceEnabled(false);
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-SG';
+    let stopped = false;
+
+    rec.onresult = (event: any) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = (event.results[i][0]?.transcript || '').toLowerCase();
+        if (/\b(cheers|cheer|shiok|cheese|huat|mala)\b/.test(transcript)) {
+          triggerHandsFreeSnap('🗣️ "CHEERS!" SNAPPING!');
+          break;
+        }
+      }
+    };
+
+    rec.onend = () => {
+      if (!stopped) {
+        try {
+          rec.start();
+        } catch {
+          // ignore restart error
+        }
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      setVoiceEnabled(false);
+    }
+
+    return () => {
+      stopped = true;
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    };
+  }, [voiceEnabled, triggerHandsFreeSnap]);
+
+  const handleStartAutoBooth = async () => {
+    if (isAutoShooting || !cameraReady) return;
+    setIsAutoShooting(true);
+
+    // Find empty slots; if all slots are already full, reshoot all from 0!
+    const emptyIndices: number[] = [];
+    for (let i = 0; i < layout.shotCount; i++) {
+      if (!shotsRef.current[i]) emptyIndices.push(i);
+    }
+    const indicesToShoot =
+      emptyIndices.length > 0
+        ? emptyIndices
+        : Array.from({ length: layout.shotCount }, (_, idx) => idx);
+
+    if (emptyIndices.length === 0) {
+      onUpdateShots(Array(layout.shotCount).fill(undefined));
+      await sleep(200);
+    }
+
+    for (let idx = 0; idx < indicesToShoot.length; idx++) {
+      const slot = indicesToShoot[idx];
+      const ok = await captureSingleSlotWithCountdown(slot);
+      if (!ok) break;
+      if (idx < indicesToShoot.length - 1) {
+        await sleep(650);
+      }
+    }
+
+    setActiveTargetSlot(null);
+    setIsAutoShooting(false);
+  };
+
+  const handleRetakeSingleSlot = async (slotIndex: number) => {
+    if (isAutoShooting) return;
+    if (!cameraReady) {
+      setUploadSlotIndex(slotIndex);
+      fileInputRef.current?.click();
+      return;
+    }
+    setIsAutoShooting(true);
+    await captureSingleSlotWithCountdown(slotIndex);
+    setActiveTargetSlot(null);
+    setIsAutoShooting(false);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    files.forEach((file, offset) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result as string;
+        // Create subtle zoom burst frames so uploaded photos also animate in Live Strip GIF!
+        const img = new Image();
+        img.onload = () => {
+          const burst: string[] = [];
+          [1.0, 1.03, 1.06, 1.02].forEach((zoom) => {
+            const c = document.createElement('canvas');
+            c.width = 960;
+            c.height = 720;
+            const cctx = c.getContext('2d')!;
+            const ratio = Math.max(c.width / img.width, c.height / img.height) * zoom;
+            const dw = img.width * ratio;
+            const dh = img.height * ratio;
+            cctx.drawImage(img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+            burst.push(c.toDataURL('image/jpeg', 0.9));
+          });
+
+          const next = [...shotsRef.current];
+          let targetIdx =
+            uploadSlotIndex !== null
+              ? uploadSlotIndex + offset
+              : next.findIndex((s) => !s);
+          if (targetIdx < 0 || targetIdx >= layout.shotCount) {
+            targetIdx = offset % layout.shotCount;
+          }
+          next[targetIdx] = {
+            id: `upload-${Date.now()}-${targetIdx}`,
+            primaryDataUrl: burst[0],
+            burstDataUrls: burst,
+            timestamp: Date.now(),
+          };
+          onUpdateShots(next);
+        };
+        img.src = result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    setUploadSlotIndex(null);
+    e.target.value = '';
+  };
+
+  const handleLoadDemoPoses = () => {
+    const demo = generateDemoShots(layout.shotCount);
+    onUpdateShots(demo);
+  };
+
+  const filledCount = shots.slice(0, layout.shotCount).filter(Boolean).length;
+  const allFilled = filledCount === layout.shotCount;
+
+  const todayStamp = (() => {
+    const d = new Date();
+    return `'${String(d.getFullYear()).slice(-2)} ${String(d.getMonth() + 1).padStart(2, '0')} ${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+  })();
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* LEFT / MAIN CAMERA BOOTH STAGE */}
+      <div className="lg:col-span-8 bg-[#15151e]/90 border border-white/12 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl">
+        {/* Top Booth Controls Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ff3b7f]/20 border border-[#ff3b7f]/40 text-[#ff7aa8] text-xs font-mono-code font-bold">
+              <span className="w-2 h-2 rounded-full bg-[#ff3b7f] animate-pulse" />
+              BOOTH #01 • {layout.name.toUpperCase()}
+            </span>
+            <button
+              type="button"
+              onClick={onToggleLens05x}
+              className={`px-3 py-1 rounded-full text-xs font-mono-code font-bold transition cursor-pointer border ${
+                lens05xVignette
+                  ? 'bg-[#00f5d4]/20 border-[#00f5d4] text-[#00f5d4]'
+                  : 'bg-white/5 border-white/15 text-white/60 hover:text-white'
+              }`}
+            >
+              0.5x WIDE {lens05xVignette ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleDateStamp}
+              className={`px-3 py-1 rounded-full text-xs font-mono-code font-bold transition cursor-pointer border ${
+                showDateStamp
+                  ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                  : 'bg-white/5 border-white/15 text-white/60 hover:text-white'
+              }`}
+            >
+              CCD DATE {showDateStamp ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Timer pills */}
+            <div className="flex items-center bg-black/40 border border-white/10 rounded-full p-0.5">
+              <Timer className="w-3.5 h-3.5 text-white/50 ml-2.5 mr-1" />
+              {([3, 5, 10] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  disabled={isAutoShooting}
+                  onClick={() => setTimerSeconds(t)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-mono-code font-bold transition cursor-pointer ${
+                    timerSeconds === t
+                      ? 'bg-[#ff3b7f] text-white'
+                      : 'text-white/60 hover:text-white'
+                  }`}
+                >
+                  {t}s
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMirrored((m) => !m)}
+              title="Mirror Camera"
+              className={`p-2 rounded-full border transition cursor-pointer ${
+                mirrored
+                  ? 'bg-white/15 border-white/30 text-white'
+                  : 'bg-white/5 border-white/10 text-white/60'
+              }`}
+            >
+              <FlipHorizontal className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFacingMode((f) => (f === 'user' ? 'environment' : 'user'))}
+              title="Switch Front/Rear Camera"
+              className="p-2 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white transition cursor-pointer"
+            >
+              <SwitchCamera className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVSignEnabled((v) => !v)}
+              title="Auto-snap when showing V peace sign"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                vSignEnabled
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                  : 'bg-white/5 border-white/10 text-white/60'
+              }`}
+            >
+              <Hand className="w-3.5 h-3.5" />
+              ✌️ V-Sign {vSignEnabled ? (handModelReady ? 'ON' : '...') : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVoiceEnabled((v) => !v)}
+              title='Auto-snap when saying "Cheers!"'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                voiceEnabled
+                  ? 'bg-pink-500/25 border-pink-400/60 text-pink-200 animate-pulse'
+                  : 'bg-white/5 border-white/10 text-white/60'
+              }`}
+            >
+              {voiceEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              Cheers! {voiceEnabled ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundOn((s) => !s)}
+              title="Toggle Booth Beeps"
+              className="p-2 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white transition cursor-pointer"
+            >
+              {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* VIEWFINDER */}
+        <div className="relative aspect-4/3 w-full rounded-2xl overflow-hidden bg-[#09090d] border-2 border-white/15 shadow-inner">
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            autoPlay
+            style={{
+              filter: selectedFilter.cssFilter,
+              transform: mirrored ? 'scaleX(-1)' : 'none',
+            }}
+            className={`w-full h-full object-cover transition-all duration-200 ${
+              cameraReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+
+          {/* 0.5x Lens Vignette Overlay */}
+          {lens05xVignette && (
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(circle at center, transparent 52%, rgba(0,0,0,0.52) 100%)',
+              }}
+            />
+          )}
+
+          {/* Color Tint Preview Overlay */}
+          {selectedFilter.tintColor && (
+            <div
+              className="pointer-events-none absolute inset-0 mix-blend-soft-light"
+              style={{
+                backgroundColor: selectedFilter.tintColor,
+                opacity: (selectedFilter.tintAlpha ?? 0.08) * 2,
+              }}
+            />
+          )}
+
+          {/* Digicam Viewfinder Crosshair & Corner Brackets */}
+          <div className="pointer-events-none absolute inset-4 flex flex-col justify-between">
+            <div className="flex justify-between items-start">
+              <div className="w-6 h-6 border-t-2 border-l-2 border-white/60 rounded-tl-sm" />
+              <div className="px-2.5 py-0.5 rounded bg-black/55 text-[11px] font-mono-code text-emerald-400 border border-white/10">
+                {selectedFilter.name.toUpperCase()} • {filledCount}/{layout.shotCount} CUTS
+              </div>
+              <div className="w-6 h-6 border-t-2 border-r-2 border-white/60 rounded-tr-sm" />
+            </div>
+
+            <div className="flex justify-between items-end">
+              <div className="w-6 h-6 border-b-2 border-l-2 border-white/60 rounded-bl-sm" />
+              {showDateStamp && (
+                <span className="font-mono-code font-bold text-sm sm:text-base text-amber-400 drop-shadow-[0_0_8px_rgba(255,115,0,0.9)] mr-3">
+                  {todayStamp}
+                </span>
+              )}
+              <div className="w-6 h-6 border-b-2 border-r-2 border-white/60 rounded-br-sm" />
+            </div>
+          </div>
+
+          {/* Hands-Free Trigger Banner */}
+          {triggerBanner && (
+            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-emerald-500 text-black font-extrabold text-sm shadow-lg z-20 animate-bounce">
+              {triggerBanner}
+            </div>
+          )}
+
+          {/* Camera Unavailable / Permission Fallback Overlay */}
+          {!cameraReady && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#171723] via-[#12121b] to-[#1f1124]">
+              <div className="w-16 h-16 rounded-2xl bg-[#ff3b7f]/15 border border-[#ff3b7f]/40 flex items-center justify-center mb-4">
+                <Camera className="w-8 h-8 text-[#ff3b7f]" />
+              </div>
+              <h3 className="font-display text-xl font-extrabold text-white mb-1.5">
+                Ready to Snap, Bestie?
+              </h3>
+              <p className="text-sm text-white/65 max-w-md mb-5">
+                {cameraError ||
+                  'Allow camera access to jump into the live 0.5x booth — or try our instant SG Demo Poses / upload your own photos!'}
+              </p>
+              <div className="flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleLoadDemoPoses}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#ff3b7f] to-[#ff7b54] text-white font-bold text-sm shadow-lg shadow-[#ff3b7f]/30 hover:scale-105 transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Load SG Demo Poses
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUploadSlotIndex(null);
+                    fileInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm transition cursor-pointer"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                  Upload Photos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCamera(facingMode)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-white/80 text-sm transition cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Retry Cam
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Giant Countdown Number Overlay */}
+          {countdown !== null && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30 backdrop-blur-[1px]">
+              <span className="px-3 py-1 rounded-full bg-[#ff3b7f] text-white font-mono-code font-bold text-xs mb-2 shadow-lg">
+                POSE FOR CUT #0{(activeTargetSlot ?? 0) + 1}!
+              </span>
+              <div className="font-display text-8xl sm:text-9xl font-extrabold text-white drop-shadow-[0_6px_30px_rgba(255,59,127,0.85)] animate-bounce">
+                {countdown}
+              </div>
+            </div>
+          )}
+
+          {/* White Shutter Flash */}
+          {flashActive && (
+            <div className="pointer-events-none absolute inset-0 bg-white animate-shutter-flash" />
+          )}
+        </div>
+
+        {/* FILTER CAROUSEL BAR */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-mono-code uppercase tracking-wider text-white/55">
+              🎞️ Y2K / Digicam / SG Film Lens
+            </span>
+            <span className="text-xs text-[#00f5d4] font-medium">{selectedFilter.sgVibe}</span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-2">
+            {FILTER_PRESETS.map((preset) => {
+              const active = preset.id === selectedFilter.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onSelectFilter(preset)}
+                  className={`shrink-0 px-3.5 py-2 rounded-xl border text-left transition cursor-pointer ${
+                    active
+                      ? 'bg-gradient-to-br from-[#ff3b7f]/25 to-[#7c3aed]/25 border-[#ff3b7f] text-white shadow-md shadow-[#ff3b7f]/20'
+                      : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{preset.name}</div>
+                  <div className="text-[10px] text-white/50">{preset.sgVibe}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* MAIN SHUTTER ACTION ROW */}
+        <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLoadDemoPoses}
+              disabled={isAutoShooting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/14 border border-white/15 text-xs font-semibold text-amber-300 transition cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Try Demo Poses
+            </button>
+
+            <button
+              type="button"
+              disabled={isAutoShooting}
+              onClick={() => {
+                setUploadSlotIndex(null);
+                fileInputRef.current?.click();
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/14 border border-white/15 text-xs font-semibold text-white/85 transition cursor-pointer disabled:opacity-50"
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+              Upload Photos
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+          </div>
+
+          <div className="flex items-center gap-3">
+            {cameraReady && (
+              <button
+                type="button"
+                disabled={isAutoShooting}
+                onClick={handleStartAutoBooth}
+                className="inline-flex items-center gap-2.5 px-6 py-3 rounded-full bg-gradient-to-r from-[#ff3b7f] via-[#ff5e62] to-[#ff9966] text-white font-display font-extrabold text-sm sm:text-base shadow-xl shadow-[#ff3b7f]/35 hover:scale-[1.03] active:scale-95 transition cursor-pointer disabled:opacity-50"
+              >
+                <Camera className="w-5 h-5" />
+                {isAutoShooting
+                  ? 'SNAP IN PROGRESS...'
+                  : allFilled
+                  ? `RESHOOT ALL ${layout.shotCount} CUTS`
+                  : `START ${layout.shotCount}-CUT BOOTH`}
+              </button>
+            )}
+
+            {filledCount > 0 && (
+              <button
+                type="button"
+                disabled={isAutoShooting}
+                onClick={onProceedToStudio}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#00f5d4] hover:bg-[#2efae0] text-[#081c24] font-display font-extrabold text-sm shadow-lg shadow-[#00f5d4]/25 transition cursor-pointer"
+              >
+                Decorate Strip
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT: SHOT TRAY & RETAKE DECK */}
+      <div className="lg:col-span-4 bg-[#15151e]/90 border border-white/12 rounded-3xl p-5 shadow-2xl backdrop-blur-xl">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="font-display font-extrabold text-base text-white">
+              Captured Cuts ({filledCount}/{layout.shotCount})
+            </h2>
+            <p className="text-xs text-white/55">Click any cut to retake or upload</p>
+          </div>
+          {filledCount > 0 && (
+            <button
+              type="button"
+              disabled={isAutoShooting}
+              onClick={() => onUpdateShots(Array(layout.shotCount).fill(undefined))}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Clear
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-2 gap-3">
+          {Array.from({ length: layout.shotCount }).map((_, idx) => {
+            const shot = shots[idx];
+            const isShootingThis = activeTargetSlot === idx;
+            return (
+              <div
+                key={idx}
+                className={`group relative aspect-4/3 rounded-2xl overflow-hidden border transition ${
+                  isShootingThis
+                    ? 'border-[#ff3b7f] ring-2 ring-[#ff3b7f]/50'
+                    : shot
+                    ? 'border-white/20'
+                    : 'border-dashed border-white/20 bg-white/[0.03]'
+                }`}
+              >
+                {shot ? (
+                  <>
+                    <img
+                      src={shot.primaryDataUrl}
+                      alt={`Cut ${idx + 1}`}
+                      style={{ filter: selectedFilter.cssFilter }}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isAutoShooting}
+                        onClick={() => handleRetakeSingleSlot(idx)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#ff3b7f] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        {cameraReady ? 'Retake' : 'Replace'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isAutoShooting}
+                        onClick={() => {
+                          setUploadSlotIndex(idx);
+                          fileInputRef.current?.click();
+                        }}
+                        className="p-1.5 rounded-lg bg-white/20 text-white hover:bg-white/30 cursor-pointer"
+                        title="Upload image for this cut"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isAutoShooting}
+                    onClick={() => handleRetakeSingleSlot(idx)}
+                    className="w-full h-full flex flex-col items-center justify-center gap-1 text-white/45 hover:text-white/80 hover:bg-white/5 transition cursor-pointer"
+                  >
+                    <Camera className="w-5 h-5" />
+                    <span className="font-mono-code text-[11px] font-bold">SNAP #0{idx + 1}</span>
+                  </button>
+                )}
+
+                <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-[10px] font-mono-code font-bold text-white/90">
+                  #0{idx + 1}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Helpful SG Booth Tip Card */}
+        <div className="mt-4 p-3.5 rounded-2xl bg-gradient-to-br from-[#ff3b7f]/12 via-purple-500/10 to-[#00f5d4]/12 border border-white/10">
+          <div className="text-xs font-bold text-white mb-1">💡 Shiok Booth Pro-Tip</div>
+          <p className="text-xs text-white/65 leading-relaxed">
+            Every countdown captures a <strong className="text-white">4-frame live burst</strong>{' '}
+            automatically — so when you finish decorating with Kopi & Singlish stickers, you can
+            export both a crisp <strong className="text-[#00f5d4]">Life4Cuts PNG</strong> and a
+            moving <strong className="text-[#ff7aa8]">Boomerang GIF</strong>!
+          </p>
+
+          {allFilled && (
+            <button
+              type="button"
+              onClick={onProceedToStudio}
+              className="mt-3 w-full py-2.5 rounded-xl bg-gradient-to-r from-[#00f5d4] to-[#38bdf8] text-[#061826] font-display font-extrabold text-sm shadow-lg hover:brightness-110 transition cursor-pointer flex items-center justify-center gap-2"
+            >
+              All Cuts Ready — Add SG Frame & Stickers!
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -72,6 +72,7 @@ class KopitiamMalaGame {
   private lastReceipt: ReceiptResult | null = null;
   private showShopModal = false;
   private dayEndMode = false;
+  private activeActivity: 'mala' | 'photobooth' = 'mala';
 
   private lastFrameTime = performance.now();
 
@@ -104,6 +105,15 @@ class KopitiamMalaGame {
 
   private buildShell(): void {
     this.root.innerHTML = `
+      <nav class="activity-switcher">
+        <span class="activity-brand">🇸🇬 SG GEN-Z HANGOUT</span>
+        <div class="activity-tabs">
+          <button class="activity-tab active" data-activity="mala">🍜 1. Heng Heng Mala</button>
+          <button class="activity-tab" data-activity="photobooth">📸 2. SHIOK!CUTS Photobooth</button>
+        </div>
+      </nav>
+
+      <div id="mala-activity">
       <header class="hud-bar">
         <div class="brand-title">
           <span>🔥 兴兴麻辣香锅</span>
@@ -142,6 +152,17 @@ class KopitiamMalaGame {
       </main>
 
       <div id="modal-layer"></div>
+      </div>
+
+      <div id="photobooth-activity" style="display:none;">
+        <iframe
+          id="photobooth-frame"
+          title="SHIOK!CUTS Photobooth"
+          src="/photobooth/"
+          allow="camera *; microphone *; clipboard-write"
+          class="photobooth-iframe"
+        ></iframe>
+      </div>
     `;
 
     const canvas = document.getElementById('kopitiam-canvas') as HTMLCanvasElement;
@@ -168,6 +189,18 @@ class KopitiamMalaGame {
       this.dayEndMode = false;
       this.showShopModal = true;
       this.renderModal();
+    });
+
+    document.querySelectorAll('.activity-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = (btn as HTMLElement).dataset.activity as 'mala' | 'photobooth';
+        this.activeActivity = act;
+        document.querySelectorAll('.activity-tab').forEach((b) => {
+          b.classList.toggle('active', (b as HTMLElement).dataset.activity === act);
+        });
+        document.getElementById('mala-activity')!.style.display = act === 'mala' ? 'block' : 'none';
+        document.getElementById('photobooth-activity')!.style.display = act === 'photobooth' ? 'block' : 'none';
+      });
     });
 
     document.querySelectorAll('.station-tab').forEach((btn) => {
@@ -1395,7 +1428,11 @@ class KopitiamMalaGame {
     const dt = Math.min(0.1, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
 
-    const paused = this.showIntroModal || this.showShopModal || Boolean(this.lastReceipt);
+    const paused =
+      this.activeActivity === 'photobooth' ||
+      this.showIntroModal ||
+      this.showShopModal ||
+      Boolean(this.lastReceipt);
 
     if (!paused) {
       // 1. Update Customer Patience

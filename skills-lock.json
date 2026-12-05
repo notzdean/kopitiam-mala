@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "gemini-api-cli": {
+      "commit": "74ef0a6020769b4ed583c8093179850a16ab9f2a",
+      "computedHash": "14863670f4e9406da5403e619d37abb230ce097fa76666481dff0bf69eb56b6b",
+      "skillPath": "skills/gemini-api-cli/SKILL.md",
+      "source": "google-gemini/gemini-skills",
+      "sourceType": "github"
+    },
+    "gemini-api-dev": {
+      "commit": "74ef0a6020769b4ed583c8093179850a16ab9f2a",
+      "computedHash": "1d46a6c1a588504d341f46db3905aae831b6092fd52b82407cc48476af061ea8",
+      "skillPath": "skills/gemini-api-dev/SKILL.md",
+      "source": "google-gemini/gemini-skills",
+      "sourceType": "github"
+    },
+    "gemini-live-api-dev": {
+      "commit": "74ef0a6020769b4ed583c8093179850a16ab9f2a",
+      "computedHash": "5d3c864d342bd4b8d56c731de3bc42ef64c961b5c14a370d20e36777155e06be",
+      "skillPath": "skills/gemini-live-api-dev/SKILL.md",
+      "source": "google-gemini/gemini-skills",
+      "sourceType": "github"
+    },
+    "gemini-omni-flash-api": {
+      "commit": "74ef0a6020769b4ed583c8093179850a16ab9f2a",
+      "computedHash": "a975a1e145284a6e27bcc6a1759946271ac62fb0f671b342c3705eab9812a3dc",
+      "skillPath": "skills/gemini-omni-flash-api/SKILL.md",
+      "source": "google-gemini/gemini-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -99,7 +99,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   const ext = path.extname(filePath);
-  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    'Permissions-Policy': 'camera=(self), microphone=(self)',
+  });
   fs.createReadStream(filePath).pipe(res);
 });
 
