@@ -91,6 +91,14 @@ class KopitiamMalaGame {
     requestAnimationFrame((t) => this.loop(t));
   }
 
+  private switchActivity(act: 'mala' | 'photobooth'): void {
+    this.activeActivity = act;
+    document.querySelectorAll('.activity-tab').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.activity === act);
+    });
+    document.getElementById('mala-activity')!.style.display = act === 'mala' ? 'block' : 'none';
+    document.getElementById('photobooth-activity')!.style.display = act === 'photobooth' ? 'block' : 'none';
+  }
   private freshBasket(): BasketState {
     return {
       scoops: {},
@@ -210,12 +218,7 @@ class KopitiamMalaGame {
     document.querySelectorAll('.activity-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const act = (btn as HTMLElement).dataset.activity as 'mala' | 'photobooth';
-        this.activeActivity = act;
-        document.querySelectorAll('.activity-tab').forEach((b) => {
-          b.classList.toggle('active', (b as HTMLElement).dataset.activity === act);
-        });
-        document.getElementById('mala-activity')!.style.display = act === 'mala' ? 'block' : 'none';
-        document.getElementById('photobooth-activity')!.style.display = act === 'photobooth' ? 'block' : 'none';
+        this.switchActivity(act);
       });
     });
 
@@ -1310,9 +1313,21 @@ class KopitiamMalaGame {
             <button class="pixel-btn primary" id="btn-next-order" style="width:100%;margin-top:10px;padding:9px;">
               ${this.ordersServedToday >= this.ordersPerDay ? '🌙 CLOSE SHUTTER & NIGHT SHOP [ENTER]' : '🍜 NEXT CUSTOMER IN QUEUE [ENTER]'}
             </button>
+            ${
+              r.stars >= 5
+                ? `<button class="pixel-btn gold" id="btn-celebrate-photobooth" style="width:100%;margin-top:6px;padding:8px;">
+                    📸 5★ SHIOK! Celebrate in SHIOK!CUTS Photobooth!
+                  </button>`
+                : ''
+            }
           </div>
         </div>
       `;
+
+      document.getElementById('btn-celebrate-photobooth')?.addEventListener('click', () => {
+        this.dismissReceipt();
+        this.switchActivity('photobooth');
+      });
 
       document.getElementById('btn-next-order')!.addEventListener('click', () => this.dismissReceipt());
       document.getElementById('btn-speak-receipt')!.addEventListener('click', async (e) => {
@@ -1399,10 +1414,11 @@ class KopitiamMalaGame {
             <div style="font-size:10px;color:#ffe082;margin-top:4px;">🗺️ SINGAPORE HAWKER EXPANSION</div>
             ${locationsHtml}
 
-            <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
               ${
                 this.dayEndMode
-                  ? `<button class="pixel-btn success" id="btn-next-day" style="padding:9px 16px;">☀️ START DAY ${this.day + 1} SHIFT ➔</button>`
+                  ? `<button class="pixel-btn gold" id="btn-dayend-photobooth" style="padding:9px 14px;">📸 Celebrate in SHIOK!CUTS</button>
+                     <button class="pixel-btn success" id="btn-next-day" style="padding:9px 16px;">☀️ START DAY ${this.day + 1} SHIFT ➔</button>`
                   : `<button class="pixel-btn" id="btn-close-shop">BACK TO COUNTER</button>`
               }
             </div>
@@ -1453,6 +1469,14 @@ class KopitiamMalaGame {
 
       const nextDayBtn = document.getElementById('btn-next-day');
       if (nextDayBtn) nextDayBtn.addEventListener('click', () => this.startNextDay());
+
+      const dayEndPhotoBtn = document.getElementById('btn-dayend-photobooth');
+      if (dayEndPhotoBtn) {
+        dayEndPhotoBtn.addEventListener('click', () => {
+          this.startNextDay();
+          this.switchActivity('photobooth');
+        });
+      }
 
       const closeShopBtn = document.getElementById('btn-close-shop');
       if (closeShopBtn) {

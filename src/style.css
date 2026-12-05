@@ -22,7 +22,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: radial-gradient(circle at top, #2a1818 0%, #100d10 100%);
+  background: radial-gradient(circle at top, #3b2626 0%, #1d161b 100%);
   color: var(--text-cream);
   font-family: var(--font-pixel);
   min-height: 100vh;
@@ -244,13 +244,14 @@ body {
   }
 }
 
-/* Order Chit / Customer Card */
+/* Order Chit / Customer Card (Warm Ghibli Parchment) */
 .order-column {
-  background: #fff8e7;
-  color: #241914;
-  border: 3px solid #8d6e63;
-  box-shadow: 0 4px 0 #1a120e;
-  padding: 10px;
+  background: linear-gradient(180deg, #fffaf0 0%, #f7ebd9 100%);
+  color: #3b281d;
+  border: 2px solid #c89f72;
+  border-radius: 14px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -397,30 +398,33 @@ body {
   }
 }
 
-/* Right Workbench Column */
+/* Right Workbench Column (Warm Ghibli Wood & Sage) */
 .workbench-column {
-  background: var(--panel-bg);
-  border: 3px solid #607d8b;
-  box-shadow: 0 4px 0 #0d1114;
+  background: linear-gradient(180deg, #332724 0%, #261d1b 100%);
+  border: 2px solid #8c6244;
+  border-radius: 14px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .station-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  background: #171317;
-  border-bottom: 3px solid #546e7a;
+  background: #241b18;
+  border-bottom: 2px solid #6d4c41;
 }
 
 .station-tab {
   font-family: var(--font-pixel);
   font-size: 11px;
-  padding: 9px 6px;
-  background: #1e191e;
-  color: #90a4ae;
+  font-weight: 700;
+  padding: 10px 6px;
+  background: #2a1f1c;
+  color: #d7ccc8;
   border: none;
-  border-right: 2px solid #37474f;
+  border-right: 1px solid #4e342e;
   cursor: pointer;
 }
 
@@ -429,9 +433,9 @@ body {
 }
 
 .station-tab.active {
-  background: #37474f;
-  color: #ffd54f;
-  box-shadow: inset 0 -3px 0 #ffd54f;
+  background: #4e342e;
+  color: #fde68a;
+  box-shadow: inset 0 -3px 0 #f59e0b;
 }
 
 .station-body {
