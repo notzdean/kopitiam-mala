@@ -639,6 +639,9 @@ export class KopitiamSceneRenderer {
   private ghibliBg: HTMLImageElement;
   private locationBgs: Record<string, HTMLImageElement> = {};
   private customerImgs: Record<string, HTMLImageElement> = {};
+  private bowlImg: HTMLImageElement;
+  private wokImg: HTMLImageElement;
+  private tissueImg: HTMLImageElement;
 
   private tableCoords = [
     { id: 0, x: 65, y: 204 },
@@ -658,6 +661,12 @@ export class KopitiamSceneRenderer {
     this.ctx.imageSmoothingQuality = 'high';
     this.ghibliBg = new Image();
     this.ghibliBg.src = '/ghibli-kopitiam-bg.png';
+    this.bowlImg = new Image();
+    this.bowlImg.src = '/art/props/bowl.webp';
+    this.wokImg = new Image();
+    this.wokImg.src = '/art/props/wok.webp';
+    this.tissueImg = new Image();
+    this.tissueImg.src = '/art/props/chope_tissue.webp';
     for (const loc of ['bedok', 'chinatown', 'laupasat']) {
       const img = new Image();
       img.src = `/art/locations/${loc}.webp`;
@@ -778,100 +787,46 @@ export class KopitiamSceneRenderer {
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // 1. Pro-Model Location Background (with warm twilight fallback)
+    // 1. 4K DSLR Location Photography Backdrop (with soft vignette depth)
     const activeLocBg = this.locationBgs[state.location.id];
     const bgToDraw =
       activeLocBg && activeLocBg.complete && activeLocBg.naturalWidth > 0 ? activeLocBg : this.ghibliBg;
     if (bgToDraw.complete && bgToDraw.naturalWidth > 0) {
       ctx.drawImage(bgToDraw, 0, 0, this.width, 255);
-      // Gentle warm twilight atmospheric glaze
       const glaze = ctx.createLinearGradient(0, 0, 0, 255);
-      glaze.addColorStop(0, 'rgba(30, 20, 45, 0.16)');
-      glaze.addColorStop(1, 'rgba(255, 224, 178, 0.08)');
+      glaze.addColorStop(0, 'rgba(10, 12, 18, 0.24)');
+      glaze.addColorStop(0.75, 'rgba(10, 12, 18, 0.08)');
+      glaze.addColorStop(1, 'rgba(12, 10, 10, 0.42)');
       ctx.fillStyle = glaze;
       ctx.fillRect(0, 0, this.width, 255);
     } else {
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, 178);
-      skyGrad.addColorStop(0, '#1d2440');
-      skyGrad.addColorStop(0.55, '#594a6e');
-      skyGrad.addColorStop(0.85, '#c47b78');
-      skyGrad.addColorStop(1, '#f4b584');
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, 255);
+      skyGrad.addColorStop(0, '#0f172a');
+      skyGrad.addColorStop(1, '#1e293b');
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, this.width, 255);
     }
 
-    // Floating warm Ghibli firefly motes & drifting petals
-    for (let s = 0; s < 16; s++) {
-      const sx = (s * 67 + this.tick * 0.35) % this.width;
-      const sy = 40 + ((s * 31) % 180) + Math.sin(this.tick * 0.05 + s) * 8;
-      const twinkle = 0.25 + 0.55 * Math.abs(Math.sin(this.tick * 0.04 + s));
-      ctx.fillStyle = `rgba(255, 236, 179, ${twinkle.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, s % 3 === 0 ? 2.5 : 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (let p = 0; p < 8; p++) {
-      const pxPos = (p * 130 + this.tick * 0.75) % (this.width + 40) - 20;
-      const pyPos = ((p * 47 + this.tick * 0.45) % 230);
-      const rot = this.tick * 0.04 + p;
-      ctx.save();
-      ctx.translate(pxPos, pyPos);
-      ctx.rotate(rot);
-      ctx.fillStyle = p % 2 === 0 ? 'rgba(255, 205, 210, 0.72)' : 'rgba(253, 230, 138, 0.65)';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 4.5, 2.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Swaying Ghibli Paper Lanterns along top eaves
-    for (const lx of [75, 220, 380, 530]) {
-      const sway = Math.sin(this.tick * 0.045 + lx * 0.02) * 3.5;
-      ctx.strokeStyle = '#3e2723';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(lx, 0);
-      ctx.lineTo(lx + sway, 30);
-      ctx.stroke();
-
-      const halo = ctx.createRadialGradient(lx + sway, 40, 3, lx + sway, 40, 46);
-      halo.addColorStop(0, 'rgba(255, 213, 128, 0.55)');
-      halo.addColorStop(1, 'rgba(255, 167, 38, 0)');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(lx + sway, 40, 46, 0, Math.PI * 2);
-      ctx.fill();
-
-      const lg = ctx.createRadialGradient(lx + sway - 3, 37, 2, lx + sway, 40, 14);
-      lg.addColorStop(0, '#fff3e0');
-      lg.addColorStop(0.55, '#ff8a65');
-      lg.addColorStop(1, '#d84315');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.ellipse(lx + sway, 40, 11, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 4. 4 Cozy Kopitiam Tables (overlaying painted hall)
+    // 2. Interactive Hawker Table Chope / Dining Pins
     for (const tc of this.tableCoords) {
       this.drawTable(ctx, tc.x, tc.y, state.tables[tc.id]);
     }
 
-    // 5. Warm Hand-Painted Signboard & Cute Ghibli PoV Customer
+    // 3. Sleek Hawker Stall Signboard & Photorealistic PoV Customer
     const signGrad = ctx.createLinearGradient(610, 32, 950, 74);
-    signGrad.addColorStop(0, '#9e2a2b');
-    signGrad.addColorStop(0.5, '#c94c38');
-    signGrad.addColorStop(1, '#9e2a2b');
+    signGrad.addColorStop(0, 'rgba(127, 29, 29, 0.92)');
+    signGrad.addColorStop(0.5, 'rgba(185, 28, 28, 0.92)');
+    signGrad.addColorStop(1, 'rgba(127, 29, 29, 0.92)');
     ctx.fillStyle = signGrad;
     ctx.beginPath();
     ctx.roundRect(610, 34, 340, 42, 12);
     ctx.fill();
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.75)';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
     ctx.fillStyle = '#fffbeb';
-    ctx.font = 'bold 18px Inter, sans-serif';
+    ctx.font = 'bold 17px Inter, sans-serif';
     ctx.fillText('兴兴麻辣香锅 • HENG HENG', 636, 61);
 
     if (state.famousLevel > 0) {
@@ -884,39 +839,25 @@ export class KopitiamSceneRenderer {
       ctx.fillText('★', 920, 59);
     }
 
-    for (let q = Math.min(3, state.queueCount) - 1; q >= 0; q--) {
-      const qx = 412 - q * 34;
-      const qy = 148 + (q % 2) * 8;
-      ctx.fillStyle = 'rgba(30, 27, 46, 0.45)';
-      ctx.beginPath();
-      ctx.arc(qx, qy - 16, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.roundRect(qx - 16, qy, 32, 52, 14);
-      ctx.fill();
-    }
-
     if (state.currentOrder) {
-      this.drawPovCustomer(ctx, 495, 112, state.currentOrder, state.trickCaught);
+      this.drawPovCustomer(ctx, 495, 102, state.currentOrder, state.trickCaught);
     }
 
-    // 6. FOREGROUND WARM WOOD PoV COUNTER & LIVE BOWL / WOK
-    ctx.fillStyle = 'rgba(255, 245, 230, 0.14)';
-    ctx.fillRect(360, 182, 275, 64);
-    ctx.fillStyle = 'rgba(255, 248, 235, 0.5)';
-    ctx.fillRect(360, 242, 275, 4);
-
-    const counterGrad = ctx.createLinearGradient(0, 246, 0, 340);
-    counterGrad.addColorStop(0, '#b08968');
-    counterGrad.addColorStop(0.18, '#8c6244');
-    counterGrad.addColorStop(1, '#583823');
+    // 4. FOREGROUND STAINLESS-STEEL & WALNUT HAWKER COUNTER
+    const counterGrad = ctx.createLinearGradient(0, 244, 0, 340);
+    counterGrad.addColorStop(0, '#57534e');
+    counterGrad.addColorStop(0.06, '#3f3b37');
+    counterGrad.addColorStop(0.45, '#292524');
+    counterGrad.addColorStop(1, '#141210');
     ctx.fillStyle = counterGrad;
-    ctx.fillRect(0, 246, this.width, 94);
-    ctx.fillStyle = 'rgba(255, 237, 213, 0.4)';
-    ctx.fillRect(0, 246, this.width, 3);
-
-    // Cute Sleeping/Purring Kopitiam Calico Cat next to your counter bowl!
-    this.drawKopitiamCat(ctx, 348, 242);
+    ctx.fillRect(0, 244, this.width, 96);
+    // Stainless steel front lip specular highlight
+    const lipGrad = ctx.createLinearGradient(0, 243, this.width, 247);
+    lipGrad.addColorStop(0, 'rgba(226, 232, 240, 0.15)');
+    lipGrad.addColorStop(0.5, 'rgba(248, 250, 252, 0.55)');
+    lipGrad.addColorStop(1, 'rgba(226, 232, 240, 0.15)');
+    ctx.fillStyle = lipGrad;
+    ctx.fillRect(0, 243, this.width, 4);
 
     // Soft Cool Mist over Chiller
     if (state.activeTab === 'chiller') {
@@ -1010,67 +951,6 @@ export class KopitiamSceneRenderer {
     ctx.restore();
   }
 
-  private drawKopitiamCat(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    const breathe = Math.sin(this.tick * 0.08) * 1.2;
-    const tailWag = Math.sin(this.tick * 0.12) * 6;
-    ctx.save();
-    // Swishing tail
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x - 14, y + 6);
-    ctx.quadraticCurveTo(x - 24, y - 4 + tailWag, x - 20, y - 10 + tailWag);
-    ctx.stroke();
-
-    // Chubby body & head
-    ctx.fillStyle = '#fffbeb';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 4 + breathe * 0.5, 16, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x + 10, y - 4 + breathe, 10, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Ears
-    ctx.fillStyle = '#d97706';
-    ctx.beginPath();
-    ctx.moveTo(x + 3, y - 11 + breathe);
-    ctx.lineTo(x + 6, y - 19 + breathe);
-    ctx.lineTo(x + 10, y - 12 + breathe);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(x + 12, y - 12 + breathe);
-    ctx.lineTo(x + 16, y - 19 + breathe);
-    ctx.lineTo(x + 18, y - 10 + breathe);
-    ctx.fill();
-
-    // Closed happy eyes, floating Zzz/heart, & blush
-    ctx.strokeStyle = '#451a03';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(x + 7, y - 4 + breathe, 2.5, 0, Math.PI);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(x + 14, y - 4 + breathe, 2.5, 0, Math.PI);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 138, 128, 0.78)';
-    ctx.beginPath();
-    ctx.arc(x + 5, y - 1 + breathe, 2.4, 0, Math.PI * 2);
-    ctx.arc(x + 16, y - 1 + breathe, 2.4, 0, Math.PI * 2);
-    ctx.fill();
-    if (this.happyBurstTimer > 0) {
-      ctx.fillStyle = '#fb7185';
-      ctx.font = 'bold 12px Inter, sans-serif';
-      ctx.fillText('♥', x + 20, y - 16 - (45 - this.happyBurstTimer) * 0.3);
-    } else if (this.tick % 90 < 55) {
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
-      ctx.font = 'bold 10px Inter, sans-serif';
-      ctx.fillText('z', x + 20, y - 14 - (this.tick % 90) * 0.15);
-    }
-    ctx.restore();
-  }
-
   private drawPovRedBasket(
     ctx: CanvasRenderingContext2D,
     cx: number,
@@ -1079,63 +959,59 @@ export class KopitiamSceneRenderer {
     base: BaseType,
     spice: SpiceLevel
   ): void {
-    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    // Ground contact shadow on counter
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 34, 72, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 36, 76, 14, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const brothGrad = ctx.createRadialGradient(cx - 10, cy - 10, 4, cx, cy - 8, 66);
-    if (base === 'collagen') {
-      brothGrad.addColorStop(0, '#fffbeb');
-      brothGrad.addColorStop(0.75, '#fde68a');
-      brothGrad.addColorStop(1, '#d97706');
-    } else if (base === 'tomato') {
-      brothGrad.addColorStop(0, '#fb7185');
-      brothGrad.addColorStop(0.75, '#e11d48');
-      brothGrad.addColorStop(1, '#881337');
-    } else if (base === 'mala_soup') {
-      brothGrad.addColorStop(0, '#ef4444');
-      brothGrad.addColorStop(0.7, '#991b1b');
-      brothGrad.addColorStop(1, '#450a0a');
+    // Photorealistic Melamine Bowl Base
+    if (this.bowlImg.complete && this.bowlImg.naturalWidth > 0) {
+      ctx.drawImage(this.bowlImg, cx - 80, cy - 34, 160, 88);
     } else {
-      brothGrad.addColorStop(0, spice === 'dala' ? '#dc2626' : '#ea580c');
-      brothGrad.addColorStop(0.75, '#7f1d1d');
-      brothGrad.addColorStop(1, '#450a0a');
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 8, 68, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = brothGrad;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy - 8, 66, 20, 0, 0, Math.PI * 2);
-    ctx.fill();
 
-    // Actual HD Shaded Food Images piled inside basket!
+    // Simmering Sauce/Broth Surface + Macro-Photographed Ingredients Inside
+    const brothGrad = ctx.createRadialGradient(cx - 10, cy - 10, 4, cx, cy - 8, 56);
+    if (base === 'collagen') {
+      brothGrad.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
+      brothGrad.addColorStop(1, 'rgba(217, 119, 6, 0.72)');
+    } else if (base === 'tomato') {
+      brothGrad.addColorStop(0, 'rgba(251, 113, 133, 0.85)');
+      brothGrad.addColorStop(1, 'rgba(136, 19, 55, 0.75)');
+    } else if (base === 'mala_soup') {
+      brothGrad.addColorStop(0, 'rgba(239, 68, 68, 0.85)');
+      brothGrad.addColorStop(1, 'rgba(69, 10, 10, 0.8)');
+    } else {
+      brothGrad.addColorStop(0, spice === 'dala' ? 'rgba(220, 38, 38, 0.78)' : 'rgba(234, 88, 12, 0.72)');
+      brothGrad.addColorStop(1, 'rgba(69, 10, 10, 0.75)');
+    }
+    if (scoopIds.length > 0) {
+      ctx.fillStyle = brothGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 10, 56, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     const count = Math.min(12, scoopIds.length);
     for (let i = 0; i < count; i++) {
       const img = getIngredientImage(scoopIds[i]);
       if (!img) continue;
-      const ix = cx - 40 + ((i * 22) % 80);
-      const iy = cy - 15 - Math.floor(i / 4) * 8;
+      const ix = cx - 36 + ((i * 21) % 72);
+      const iy = cy - 14 - Math.floor(i / 4) * 7;
       ctx.drawImage(img, ix - 15, iy - 15, 30, 30);
     }
 
-    const bg = ctx.createLinearGradient(cx, cy - 6, cx, cy + 34);
-    bg.addColorStop(0, '#ef4444');
-    bg.addColorStop(1, '#b91c1c');
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.moveTo(cx - 66, cy - 8);
-    ctx.lineTo(cx + 66, cy - 8);
-    ctx.lineTo(cx + 52, cy + 32);
-    ctx.lineTo(cx - 52, cy + 32);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
     if (scoopIds.length === 0) {
-      ctx.fillStyle = 'rgba(255, 251, 235, 0.92)';
-      ctx.font = 'bold 12px Inter, sans-serif';
-      ctx.fillText('DROP HERE 🥣', cx - 42, cy + 16);
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.94)';
+      ctx.font = '700 12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('DROP ITEMS IN BOWL', cx, cy + 4);
+      ctx.textAlign = 'left';
     }
   }
 
@@ -1149,11 +1025,11 @@ export class KopitiamSceneRenderer {
     scoopIds: string[]
   ): void {
     if (isWokActive) {
-      for (let fx = cx - 54; fx <= cx + 54; fx += 13) {
-        const fH = 22 + Math.sin(this.tick * 0.45 + fx) * 9;
+      for (let fx = cx - 54; fx <= cx + 54; fx += 14) {
+        const fH = 24 + Math.sin(this.tick * 0.45 + fx) * 10;
         const fg = ctx.createRadialGradient(fx, cy + 20, 2, fx, cy + 16, fH);
         fg.addColorStop(0, '#fef08a');
-        fg.addColorStop(0.5, '#f97316');
+        fg.addColorStop(0.5, 'rgba(249, 115, 22, 0.85)');
         fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
         ctx.fillStyle = fg;
         ctx.beginPath();
@@ -1181,151 +1057,85 @@ export class KopitiamSceneRenderer {
           y: cy - 8,
           vx: (Math.random() - 0.5) * 3.4,
           vy: -4.8 - Math.random() * 3.2,
-          size: 24,
+          size: 26,
           rot: Math.random() * Math.PI,
           vrot: 0.18,
         });
       }
     }
 
-    ctx.fillStyle = '#78350f';
-    ctx.beginPath();
-    ctx.roundRect(cx + 62, cy - 8, 42, 10, 5);
-    ctx.fill();
-
-    const wg = ctx.createLinearGradient(cx, cy - 12, cx, cy + 30);
-    wg.addColorStop(0, '#334155');
-    wg.addColorStop(1, '#0f172a');
-    ctx.fillStyle = wg;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 6, 72, 26, 0, 0, Math.PI);
-    ctx.fill();
-
-    const sauceGrad = ctx.createRadialGradient(cx - 12, cy - 6, 4, cx, cy - 2, 68);
-    if (base === 'collagen') {
-      sauceGrad.addColorStop(0, '#fffbeb');
-      sauceGrad.addColorStop(0.7, '#fde68a');
-      sauceGrad.addColorStop(1, '#d97706');
-    } else if (base === 'tomato') {
-      sauceGrad.addColorStop(0, '#fb7185');
-      sauceGrad.addColorStop(0.7, '#e11d48');
-      sauceGrad.addColorStop(1, '#9f1239');
-    } else if (spice === 'dala') {
-      sauceGrad.addColorStop(0, '#ef4444');
-      sauceGrad.addColorStop(0.6, '#991b1b');
-      sauceGrad.addColorStop(1, '#450a0a');
-    } else if (spice === 'zhongla') {
-      sauceGrad.addColorStop(0, '#fb923c');
-      sauceGrad.addColorStop(0.7, '#c2410c');
-      sauceGrad.addColorStop(1, '#7c2d12');
+    if (this.wokImg.complete && this.wokImg.naturalWidth > 0) {
+      ctx.drawImage(this.wokImg, cx - 96, cy - 42, 200, 102);
     } else {
-      sauceGrad.addColorStop(0, '#fcd34d');
-      sauceGrad.addColorStop(0.7, '#ea580c');
-      sauceGrad.addColorStop(1, '#9a3412');
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 6, 72, 26, 0, 0, Math.PI);
+      ctx.fill();
+    }
+
+    const sauceGrad = ctx.createRadialGradient(cx - 12, cy - 8, 4, cx, cy - 6, 54);
+    if (base === 'collagen') {
+      sauceGrad.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
+      sauceGrad.addColorStop(1, 'rgba(217, 119, 6, 0.65)');
+    } else if (base === 'tomato') {
+      sauceGrad.addColorStop(0, 'rgba(251, 113, 133, 0.85)');
+      sauceGrad.addColorStop(1, 'rgba(159, 18, 57, 0.7)');
+    } else if (spice === 'dala') {
+      sauceGrad.addColorStop(0, 'rgba(239, 68, 68, 0.88)');
+      sauceGrad.addColorStop(1, 'rgba(69, 10, 10, 0.82)');
+    } else {
+      sauceGrad.addColorStop(0, 'rgba(251, 146, 60, 0.85)');
+      sauceGrad.addColorStop(1, 'rgba(124, 45, 18, 0.78)');
     }
     ctx.fillStyle = sauceGrad;
     ctx.beginPath();
-    ctx.ellipse(cx, cy - 2, 66, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - 4, cy - 6, 52, 12, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Realistic simmering oil rings & dried chili / peppercorn specks!
-    const oilColor = base === 'collagen' ? 'rgba(255,255,255,0.5)' : 'rgba(253, 186, 116, 0.55)';
-    for (let o = 0; o < 5; o++) {
-      const ox = cx - 36 + ((o * 19 + Math.floor(this.tick * 0.2)) % 72);
-      const oy = cy - 4 + Math.sin(this.tick * 0.08 + o) * 4;
-      ctx.strokeStyle = oilColor;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(ox, oy, 3 + (o % 3), 0, Math.PI * 2);
-      ctx.stroke();
-    }
   }
 
   private drawTable(ctx: CanvasRenderingContext2D, x: number, y: number, table: KopitiamTable): void {
-    const stoolColor = table.id % 2 === 0 ? '#dc2626' : '#eab308';
-    ctx.fillStyle = stoolColor;
+    // Sleek minimal glassmorphic Table Reservation Chip over realistic photo background (zero cartoon stick figures)
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.76)';
+    ctx.strokeStyle =
+      table.status === 'need_chope'
+        ? '#ef4444'
+        : table.status === 'choped'
+        ? '#4ade80'
+        : table.status === 'dirty'
+        ? '#facc15'
+        : 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(x - 36, y + 6, 18, 18, 4);
-    ctx.roundRect(x + 36, y + 6, 18, 18, 4);
+    ctx.roundRect(x - 38, y - 10, 76, 28, 14);
     ctx.fill();
-
-    if (table.status === 'eating' && table.dinerAppearance) {
-      const ap = table.dinerAppearance;
-      ctx.fillStyle = ap.shirt;
-      ctx.beginPath();
-      ctx.roundRect(x - 36, y - 14, 22, 22, 6);
-      ctx.fill();
-      ctx.fillStyle = ap.skin;
-      ctx.beginPath();
-      ctx.arc(x - 25, y - 24, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = ap.hair;
-      ctx.beginPath();
-      ctx.arc(x - 25, y - 28, 10, Math.PI, 0);
-      ctx.fill();
-      if (table.isSpicySweating && this.tick % 20 < 10) {
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(x - 12, y - 24, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(x + 6, y + 10, 8, 24);
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.ellipse(x + 10, y + 4, 32, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 2;
     ctx.stroke();
 
-    if (table.status === 'eating') {
-      ctx.fillStyle = '#15803d';
-      ctx.beginPath();
-      ctx.arc(x + 10, y + 2, 10, 0, Math.PI);
-      ctx.fill();
-      // Rising Ghibli bowl steam wisps
-      for (let st = 0; st < 2; st++) {
-        const syOff = ((this.tick * 0.5 + st * 12) % 22);
-        const sxOff = Math.sin(this.tick * 0.08 + st * 2) * 3;
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 - syOff / 42).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(x + 10 + sxOff, y - 4 - syOff, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+    ctx.font = '700 11px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    if (table.status === 'choped') {
+      if (this.tissueImg.complete && this.tissueImg.naturalWidth > 0) {
+        ctx.drawImage(this.tissueImg, x - 34, y - 6, 20, 20);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText('CHOPED', x + 9, y + 8);
+      } else {
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText('✓ CHOPED', x, y + 8);
       }
-    } else if (table.status === 'choped') {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x - 2, y - 4, 22, 10);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(x + 4, y - 2, 10, 6);
-      ctx.fillStyle = '#4ade80';
-      ctx.font = 'bold 11px Inter, sans-serif';
-      ctx.fillText('CHOPED', x - 12, y - 12);
     } else if (table.status === 'need_chope') {
-      if (this.tick % 28 < 18) {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.roundRect(x - 24, y - 34, 68, 22, 6);
-        ctx.fill();
-        ctx.fillStyle = '#fef08a';
-        ctx.font = 'bold 12px Inter, sans-serif';
-        ctx.fillText('🧻 CHOPE!', x - 18, y - 19);
-      }
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`🧻 CHOPE T${table.id + 1}`, x, y + 8);
+    } else if (table.status === 'eating') {
+      ctx.fillStyle = '#93c5fd';
+      ctx.fillText(`🍲 T${table.id + 1} BUSY`, x, y + 8);
     } else if (table.status === 'dirty') {
-      ctx.fillStyle = '#78716c';
-      ctx.fillRect(x - 4, y - 2, 26, 6);
-      if (this.tick % 30 < 20) {
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath();
-        ctx.roundRect(x - 20, y - 32, 60, 20, 6);
-        ctx.fill();
-        ctx.fillStyle = '#fde047';
-        ctx.font = 'bold 11px Inter, sans-serif';
-        ctx.fillText('🧹 CLEAR', x - 14, y - 18);
-      }
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`🧹 CLEAR T${table.id + 1}`, x, y + 8);
+    } else {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(`T${table.id + 1} OPEN`, x, y + 8);
     }
+    ctx.restore();
   }
 
   private drawPovCustomer(
@@ -1337,115 +1147,34 @@ export class KopitiamSceneRenderer {
   ): void {
     const ap: CustomerAppearance = order.appearance;
     const patRatio = order.patience / order.maxPatience;
-    const bob = Math.sin(this.tick * (patRatio < 0.35 ? 0.25 : 0.1)) * 3;
+    const bob = Math.sin(this.tick * (patRatio < 0.35 ? 0.25 : 0.1)) * 2.2;
 
     ctx.save();
     ctx.translate(0, bob);
-    ctx.shadowColor = 'rgba(20, 12, 10, 0.42)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 4;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
 
     const custImg = this.customerImgs[order.archetype];
     if (custImg && custImg.complete && custImg.naturalWidth > 0) {
-      ctx.drawImage(custImg, x - 48, y - 10, 126, 126);
+      ctx.drawImage(custImg, x - 56, y - 6, 146, 146);
     } else {
-      // Shoulders & Torso fallback
       ctx.fillStyle = ap.shirt;
       ctx.beginPath();
       ctx.roundRect(x - 28, y + 48, 86, 84, 24);
       ctx.fill();
-
-    if (ap.accessory === 'lanyard') {
-      ctx.strokeStyle = ap.accent;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(x - 4, y + 48);
-      ctx.lineTo(x + 15, y + 92);
-      ctx.lineTo(x + 34, y + 48);
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x + 6, y + 90, 18, 22);
-    } else if (ap.accessory === 'gold_chain') {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(x + 15, y + 54, 18, 0.2, Math.PI - 0.2);
-      ctx.stroke();
-    } else if (ap.accessory === 'camera') {
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.roundRect(x - 2, y + 76, 34, 22, 5);
-      ctx.fill();
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(x + 15, y + 87, 7, 0, Math.PI * 2);
-      ctx.fill();
     }
 
-    // Neck & Head with soft skin shading
-    const skinGrad = ctx.createRadialGradient(x + 10, y + 12, 4, x + 15, y + 18, 30);
-    skinGrad.addColorStop(0, ap.skin);
-    skinGrad.addColorStop(1, '#c68b59');
-    ctx.fillStyle = ap.skin;
-    ctx.fillRect(x + 5, y + 36, 20, 16);
-    ctx.fillStyle = skinGrad;
-    ctx.beginPath();
-    ctx.ellipse(x + 15, y + 18, 26, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Hair
-    ctx.fillStyle = ap.hair;
-    if (ap.hairStyle === 'perm') {
-      for (let a = 0; a <= 6; a++) {
-        ctx.beginPath();
-        ctx.arc(x - 8 + a * 7.5, y - 4 + (a % 2) * 3, 12, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (ap.hairStyle === 'long' || ap.hairStyle === 'bob') {
+    // Subtle Glass Alert Indicator Badge
+    if (order.eagleEye >= 0.7 || trickCaught) {
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.88)';
       ctx.beginPath();
-      ctx.arc(x + 15, y + 10, 29, Math.PI, 0);
-      ctx.fill();
-      const len = ap.hairStyle === 'long' ? 52 : 34;
-      ctx.fillRect(x - 14, y + 10, 9, len);
-      ctx.fillRect(x + 35, y + 10, 9, len);
-    } else {
-      ctx.beginPath();
-      ctx.arc(x + 15, y + 10, 26, Math.PI * 1.05, -0.05);
-      ctx.fill();
-    }
-    }
-
-    // Distracted Phone vs Eagle-Eye Indicator
-    if (order.eagleEye < 0.4) {
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.roundRect(x + 42, y + 66, 14, 22, 3);
-      ctx.fill();
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(x + 44, y + 69, 10, 15);
-    } else if (order.eagleEye >= 0.7) {
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.9)';
-      ctx.beginPath();
-      ctx.roundRect(x + 42, y + 2, 26, 20, 6);
+      ctx.roundRect(x + 48, y + 8, 56, 22, 11);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 12px Inter, sans-serif';
-      ctx.fillText('👀', x + 46, y + 16);
+      ctx.font = '700 10px Inter, sans-serif';
+      ctx.fillText('WATCHING', x + 52, y + 23);
     }
-
-    // Cute Floating Emotion Sparkles / Hearts when happy!
-    if (this.happyBurstTimer > 0) {
-      const lift = (45 - this.happyBurstTimer) * 0.5;
-      ctx.fillStyle = '#f472b6';
-      ctx.font = 'bold 16px Inter, sans-serif';
-      ctx.fillText('♥ ✨', x - 18, y - 10 - lift);
-    } else if (patRatio > 0.65 && this.tick % 120 < 75) {
-      const floatY = Math.sin(this.tick * 0.08) * 3;
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.9)';
-      ctx.font = 'bold 13px Inter, sans-serif';
-      ctx.fillText('♪', x - 18, y - 6 + floatY);
-    }
-
     ctx.restore();
   }
 }

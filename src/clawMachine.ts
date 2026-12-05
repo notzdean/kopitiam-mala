@@ -239,28 +239,32 @@ export class PasarMalamClawGame {
       ctx.fill();
     }
 
-    // Cabinet Outer Glass & Brass Frame
-    ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
+    // Cabinet Outer Brushed Burgundy Steel & Brass Trim
+    const cabGrad = ctx.createLinearGradient(24, 42, 776, 386);
+    cabGrad.addColorStop(0, 'rgba(136, 19, 55, 0.92)');
+    cabGrad.addColorStop(0.5, 'rgba(153, 27, 27, 0.94)');
+    cabGrad.addColorStop(1, 'rgba(88, 12, 24, 0.95)');
+    ctx.fillStyle = cabGrad;
     ctx.beginPath();
     ctx.roundRect(24, 42, 752, 344, 18);
     ctx.fill();
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(253, 230, 138, 0.85)';
+    ctx.lineWidth = 2.5;
     ctx.stroke();
 
-    // Inner Glass Display (Translucent dark glass over bokeh backdrop!)
+    // Inner Tempered Glass Display (depth over 4K night market photo)
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(44, 62, 712, 304, 12);
     ctx.clip();
     if (this.nightMarketBg.complete && this.nightMarketBg.naturalWidth > 0) {
-      ctx.globalAlpha = 0.38;
+      ctx.globalAlpha = 0.42;
       ctx.drawImage(this.nightMarketBg, 44, 62, 712, 304);
       ctx.globalAlpha = 1;
     }
     const innerGrad = ctx.createLinearGradient(0, 62, 0, 365);
-    innerGrad.addColorStop(0, 'rgba(19, 42, 46, 0.68)');
-    innerGrad.addColorStop(1, 'rgba(12, 24, 27, 0.85)');
+    innerGrad.addColorStop(0, 'rgba(12, 18, 28, 0.56)');
+    innerGrad.addColorStop(1, 'rgba(8, 12, 18, 0.82)');
     ctx.fillStyle = innerGrad;
     ctx.fillRect(44, 62, 712, 304);
     ctx.restore();
