@@ -619,6 +619,46 @@ class KopitiamMalaGame {
     this.updateHud();
     this.renderOrderPanel();
     this.renderModal();
+
+    // Fetch dynamic Singlish reaction from Gemini backend when configured
+    this.fetchGeminiReaction({
+      customerName: order.name,
+      customerTitle: order.title,
+      location: loc.name,
+      stars,
+      spice: SPICE_INFO[this.basket.selectedSpice].name,
+      wokQuality: this.basket.wokQuality,
+      trickCaught: this.basket.trickCaught,
+      notes,
+    });
+  }
+
+  private async fetchGeminiReaction(payload: {
+    customerName: string;
+    customerTitle: string;
+    location: string;
+    stars: number;
+    spice: string;
+    wokQuality: string;
+    trickCaught: boolean;
+    notes: string[];
+  }): Promise<void> {
+    try {
+      const res = await fetch('/api/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.reaction && this.lastReceipt && this.lastReceipt.customerName === payload.customerName) {
+        this.lastReceipt.reaction = data.reaction;
+        const quoteEl = document.getElementById('receipt-reaction-text');
+        if (quoteEl) quoteEl.textContent = `"${data.reaction}"`;
+      }
+    } catch {
+      // Offline / dev mode fallback already shown
+    }
   }
 
   private dismissReceipt(): void {
@@ -1206,7 +1246,7 @@ class KopitiamMalaGame {
               ${r.notes.map((n) => `<div>• ${n}</div>`).join('')}
             </div>
 
-            <div style="background:#fff3cd;border:1px solid #bcaaa4;padding:6px;margin-bottom:10px;font-style:italic;">
+            <div id="receipt-reaction-text" style="background:#fff3cd;border:1px solid #bcaaa4;padding:6px;margin-bottom:10px;font-style:italic;">
               "${r.reaction}"
             </div>
 
