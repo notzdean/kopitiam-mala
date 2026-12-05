@@ -94,7 +94,7 @@ async function handleGeminiReview(req, res) {
 You just ate the Mala bowl cooked for you. Stars: ${payload.stars}/5. Spice: ${payload.spice}. Wok: ${payload.wokQuality}. Scale trick caught: ${payload.trickCaught ? 'YES' : 'No'}. Notes: ${(payload.notes || []).join('; ')}.
 Write a 1-sentence, punchy, authentic Singlish reaction (max 22 words). No hashtags.`;
 
-    const data = await callGemini('gemini-2.5-flash', {
+    const data = await callGemini('gemini-3.5-flash-lite', {
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { maxOutputTokens: 70, temperature: 0.9 },
     });
@@ -137,7 +137,7 @@ async function handleVisionRoast(req, res) {
   try {
     const payload = JSON.parse((await readBody(req)) || '{}');
     const { mimeType, data: b64 } = stripDataUrlPrefix(payload.imageBase64);
-    const data = await callGemini('gemini-2.5-flash', {
+    const data = await callGemini('gemini-3.5-flash-lite', {
       contents: [
         {
           parts: [
@@ -172,7 +172,7 @@ async function handleNanoRemix(req, res) {
     };
     const prompt = stylePrompts[payload.style] || stylePrompts.neon_bugis;
 
-    const data = await callGemini('gemini-2.5-flash-image', {
+    const data = await callGemini('gemini-3.1-flash-image', {
       contents: [
         {
           parts: [{ inlineData: { mimeType, data: b64 } }, { text: prompt }],
@@ -217,12 +217,12 @@ async function handleKakiChat(req, res) {
 
     let data;
     try {
-      data = await callGemini('gemini-2.5-flash', {
+      data = await callGemini('gemini-3.5-flash-lite', {
         ...baseBody,
         tools: [{ googleSearch: {} }, { googleMaps: {} }],
       });
     } catch {
-      data = await callGemini('gemini-2.5-flash', {
+      data = await callGemini('gemini-3.5-flash-lite', {
         ...baseBody,
         tools: [{ googleSearch: {} }],
       });
