@@ -676,13 +676,9 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
               <div className="w-16 h-16 rounded-2xl bg-[#ff3b7f]/15 border border-[#ff3b7f]/40 flex items-center justify-center mb-4">
                 <Camera className="w-8 h-8 text-[#ff3b7f]" />
               </div>
-              <h3 className="font-display text-xl font-extrabold text-white mb-1.5">
-                Ready to Snap, Bestie?
+              <h3 className="font-display text-xl font-extrabold text-white mb-4">
+                📸 Camera Ready?
               </h3>
-              <p className="text-sm text-white/65 max-w-md mb-5">
-                {cameraError ||
-                  'Allow camera access to jump into the live 0.5x booth — or try our instant SG Demo Poses / upload your own photos!'}
-              </p>
               <div className="flex flex-wrap justify-center gap-3">
                 <button
                   type="button"
@@ -736,10 +732,9 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
         {/* FILTER CAROUSEL BAR */}
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono-code uppercase tracking-wider text-white/55">
-              🎞️ Y2K / Digicam / SG Film Lens
+            <span className="text-xs font-mono-code uppercase tracking-wider text-amber-300/80">
+              🎞️ SG Film
             </span>
-            <span className="text-xs text-[#00f5d4] font-medium">{selectedFilter.sgVibe}</span>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-2">
             {FILTER_PRESETS.map((preset) => {
@@ -756,7 +751,6 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
                   }`}
                 >
                   <div className="text-xs font-bold">{preset.name}</div>
-                  <div className="text-[10px] text-white/50">{preset.sgVibe}</div>
                 </button>
               );
             })}

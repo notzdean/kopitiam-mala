@@ -50,12 +50,10 @@ export function App() {
       <div className="bg-gradient-to-r from-[#ff3b7f] via-[#7c3aed] to-[#00b4d8] text-white py-1.5 overflow-hidden border-b border-white/15">
         <div className="animate-marquee font-mono-code text-[11px] font-bold tracking-wider uppercase">
           <span className="mx-6">
-            ★ SHIOK!CUTS SINGAPORE • 0.5x GEN-Z SELF-PHOTO BOOTH • VOID DECK • KOPITIAM • MRT •
-            PASAR MALAM NEON • SAY &ldquo;SWEE LAH!&rdquo; ★
+            🇸🇬 SHIOK!CUTS • ✌️ V-SIGN SNAP • 🗣️ SAY "CHEERS!" • KOPITIAM • VOID DECK • MRT
           </span>
           <span className="mx-6">
-            ★ SHIOK!CUTS SINGAPORE • 0.5x GEN-Z SELF-PHOTO BOOTH • VOID DECK • KOPITIAM • MRT •
-            PASAR MALAM NEON • SAY &ldquo;SWEE LAH!&rdquo; ★
+            🇸🇬 SHIOK!CUTS • ✌️ V-SIGN SNAP • 🗣️ SAY "CHEERS!" • KOPITIAM • VOID DECK • MRT
           </span>
         </div>
       </div>
@@ -71,13 +69,10 @@ export function App() {
               <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
                 SHIOK<span className="text-[#ff3b7f]">!</span>CUTS
               </h1>
-              <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 font-mono-code text-[10px] font-bold text-[#00f5d4]">
-                SG +65
+              <span className="px-2 py-0.5 rounded-md bg-red-600/30 border border-red-400/40 font-mono-code text-[10px] font-bold text-amber-300">
+                🇸🇬 +65
               </span>
             </div>
-            <p className="text-xs text-white/55">
-              Local Singapore Life4Cuts • Digicam &amp; Singlish Sticker Studio
-            </p>
           </div>
         </div>
 
@@ -119,7 +114,7 @@ export function App() {
                   : 'text-white/65 hover:text-white'
               }`}
             >
-              1. Snap Booth
+              1. 📸 Snap
             </button>
             <button
               type="button"
@@ -131,7 +126,7 @@ export function App() {
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              2. Frame &amp; Stickers
+              2. ✨ Studio
             </button>
           </div>
         </div>
