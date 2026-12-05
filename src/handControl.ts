@@ -1,8 +1,9 @@
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 
 export interface HandControlCallbacks {
   onWokWave: () => void;
   onThumbsUp: () => void;
+  onHeadTilt: (dir: 'prev' | 'next') => void;
   onStatusChange: (active: boolean, label: string) => void;
 }
 
@@ -11,6 +12,7 @@ export class HandGestureController {
   private active = false;
   private stream: MediaStream | null = null;
   private landmarker: HandLandmarker | null = null;
+  private faceLandmarker: FaceLandmarker | null = null;
   private rafId = 0;
 
   private containerEl: HTMLElement | null = null;
@@ -32,6 +34,11 @@ export class HandGestureController {
   private lastWaveTrigger = 0;
   private thumbsUpFrames = 0;
   private lastThumbsTrigger = 0;
+  private prevTwoHandY = 0.5;
+  private lastFaceCheck = 0;
+  private lastTiltTrigger = 0;
+  private prevNoseY = 0.5;
+  private lastNodTrigger = 0;
 
   constructor(callbacks: HandControlCallbacks) {
     this.callbacks = callbacks;
@@ -76,7 +83,17 @@ export class HandGestureController {
           delegate: 'GPU',
         },
         runningMode: 'VIDEO',
-        numHands: 1,
+        numHands: 2,
+      });
+
+      this.faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+          delegate: 'GPU',
+        },
+        runningMode: 'VIDEO',
+        numFaces: 1,
       });
 
       this.active = true;
@@ -101,6 +118,8 @@ export class HandGestureController {
     }
     this.landmarker?.close();
     this.landmarker = null;
+    this.faceLandmarker?.close();
+    this.faceLandmarker = null;
     this.containerEl?.remove();
     this.containerEl = null;
     this.cursorEl?.remove();
@@ -112,7 +131,7 @@ export class HandGestureController {
     const box = document.createElement('div');
     box.className = 'hand-hud-box';
     box.innerHTML = `
-      <div class="hand-hud-title">🖐️ Pinch=Grab • 👋 Wave=Wok • 👍=Next</div>
+      <div class="hand-hud-title">🖐️ Pinch • 💪 2-Hand Flip • 🙂 Tilt/Nod</div>
       <div class="hand-hud-view">
         <video playsinline muted autoplay></video>
         <canvas width="180" height="135"></canvas>
@@ -145,7 +164,50 @@ export class HandGestureController {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const hand = res.landmarks?.[0];
+    const hand2 = res.landmarks?.[1];
     const labelEl = document.getElementById('hand-gesture-label');
+
+    // Head Tilt Station Switch & Nod Confirm via FaceLandmarker (every 120ms)
+    if (this.faceLandmarker && now - this.lastFaceCheck > 120) {
+      this.lastFaceCheck = now;
+      const faceRes = this.faceLandmarker.detectForVideo(video, now);
+      const face = faceRes.faceLandmarks?.[0];
+      if (face && face.length > 263) {
+        const leftEye = face[33];
+        const rightEye = face[263];
+        const roll = rightEye.y - leftEye.y;
+        if (roll > 0.045 && now - this.lastTiltTrigger > 1400) {
+          this.lastTiltTrigger = now;
+          if (labelEl) labelEl.textContent = '🙂 TILT ➔ NEXT';
+          this.callbacks.onHeadTilt('next');
+        } else if (roll < -0.045 && now - this.lastTiltTrigger > 1400) {
+          this.lastTiltTrigger = now;
+          if (labelEl) labelEl.textContent = '🙂 TILT ⬅ PREV';
+          this.callbacks.onHeadTilt('prev');
+        }
+
+        const noseY = face[1].y;
+        if (noseY - this.prevNoseY > 0.038 && now - this.lastNodTrigger > 1800) {
+          this.lastNodTrigger = now;
+          if (labelEl) labelEl.textContent = '🙂 NOD CONFIRM!';
+          this.callbacks.onThumbsUp();
+        }
+        this.prevNoseY = noseY;
+      }
+    }
+
+    // Two-Handed Wok Flip Detection
+    if (hand && hand2) {
+      const avgY = (hand[0].y + hand2[0].y) / 2;
+      if (this.prevTwoHandY - avgY > 0.055 && now - this.lastWaveTrigger > 700) {
+        this.lastWaveTrigger = now;
+        this.prevTwoHandY = avgY;
+        if (labelEl) labelEl.textContent = '💪 2-HAND WOK FLIP!';
+        this.callbacks.onWokWave();
+      } else {
+        this.prevTwoHandY = avgY;
+      }
+    }
 
     if (!hand || hand.length < 21) {
       if (this.isPinching) {

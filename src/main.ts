@@ -105,6 +105,12 @@ class KopitiamMalaGame {
           else this.finishWokAndServe();
         }
       },
+      onHeadTilt: (dir) => {
+        const order: StationTab[] = ['chiller', 'scale', 'wok'];
+        const idx = order.indexOf(this.activeTab);
+        const nextIdx = dir === 'next' ? Math.min(2, idx + 1) : Math.max(0, idx - 1);
+        if (nextIdx !== idx) this.switchTab(order[nextIdx]);
+      },
       onStatusChange: (active, label) => {
         const btn = document.getElementById('btn-hand-mode');
         if (btn) {
