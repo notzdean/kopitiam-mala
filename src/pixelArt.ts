@@ -564,138 +564,175 @@ export class KopitiamSceneRenderer {
     this.tick++;
     const ctx = this.ctx;
 
-    const shakeX = this.counterShake > 0 ? Math.round((Math.random() - 0.5) * 6) : 0;
-    const shakeY = this.counterShake > 0 ? Math.round((Math.random() - 0.5) * 4) : 0;
+    const shakeX = this.counterShake > 0 ? Math.round((Math.random() - 0.5) * 5) : 0;
+    const shakeY = this.counterShake > 0 ? Math.round((Math.random() - 0.5) * 3) : 0;
     if (this.counterShake > 0) this.counterShake--;
     if (this.bowlBounce > 0) this.bowlBounce--;
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // 1. Evening Singapore Sky & HDB / CBD Skyline
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, 175);
-    skyGrad.addColorStop(0, '#0f172a');
-    skyGrad.addColorStop(1, state.location.skyColor);
+    // 1. Studio Ghibli Twilight Sky (Soft Indigo -> Lavender -> Warm Peach Horizon)
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 178);
+    skyGrad.addColorStop(0, '#1d2440');
+    skyGrad.addColorStop(0.55, '#594a6e');
+    skyGrad.addColorStop(0.85, '#c47b78');
+    skyGrad.addColorStop(1, '#f4b584');
     ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, this.width, 175);
+    ctx.fillRect(0, 0, this.width, 178);
 
+    // Twinkling stars & soft crescent moon
+    for (let s = 0; s < 14; s++) {
+      const sx = (s * 71 + 25) % 520;
+      const sy = 24 + ((s * 29) % 58);
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(this.tick * 0.04 + s));
+      ctx.fillStyle = `rgba(255, 250, 220, ${twinkle.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, s % 3 === 0 ? 2 : 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Drifting Ghibli Watercolor Clouds
+    for (let c = 0; c < 4; c++) {
+      const cx = ((c * 170 + this.tick * 0.25) % 620) - 60;
+      const cy = 54 + (c % 2) * 24;
+      ctx.fillStyle = 'rgba(255, 232, 214, 0.26)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 48, 14, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 24, cy + 4, 28, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 26, cy + 5, 32, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft HDB / Shophouse Rooftops with warm glowing windows
     const buildings = [
-      { x: 16, w: 76, h: 100 },
-      { x: 102, w: 88, h: 122 },
-      { x: 202, w: 78, h: 94 },
-      { x: 292, w: 96, h: 118 },
-      { x: 400, w: 84, h: 105 },
+      { x: 12, w: 82, h: 88, col: '#3a324d' },
+      { x: 102, w: 92, h: 108, col: '#2f2942' },
+      { x: 204, w: 84, h: 82, col: '#3a324d' },
+      { x: 296, w: 96, h: 102, col: '#2f2942' },
+      { x: 400, w: 86, h: 92, col: '#3a324d' },
     ];
     for (const b of buildings) {
-      ctx.fillStyle = '#0b101d';
-      ctx.fillRect(b.x, 168 - b.h, b.w, b.h);
-      for (let wy = 168 - b.h + 12; wy < 155; wy += 16) {
-        for (let wx = b.x + 10; wx < b.x + b.w - 14; wx += 16) {
-          const lit = (wx * 7 + wy * 3) % 5 !== 0;
-          ctx.fillStyle = lit ? 'rgba(253, 224, 71, 0.82)' : '#1e293b';
-          ctx.fillRect(wx, wy, 9, 7);
+      ctx.fillStyle = b.col;
+      ctx.beginPath();
+      ctx.roundRect(b.x, 168 - b.h, b.w, b.h, [8, 8, 0, 0]);
+      ctx.fill();
+      for (let wy = 168 - b.h + 14; wy < 152; wy += 18) {
+        for (let wx = b.x + 12; wx < b.x + b.w - 14; wx += 18) {
+          const lit = (wx * 7 + wy * 3) % 4 !== 0;
+          ctx.fillStyle = lit ? 'rgba(255, 224, 130, 0.85)' : 'rgba(25, 22, 38, 0.55)';
+          ctx.beginPath();
+          ctx.roundRect(wx, wy, 10, 9, 3);
+          ctx.fill();
         }
       }
     }
 
-    // 2. Kopitiam Ceiling, Warm Pendant Lamps & Smooth Rotating Fans
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, this.width, 32);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(0, 32, this.width, 8);
+    // Lush Tropical Kopitiam Trees & Hanging Vines
+    ctx.fillStyle = '#254437';
+    for (const tx of [20, 150, 270, 440]) {
+      ctx.beginPath();
+      ctx.arc(tx, 162, 26, 0, Math.PI * 2);
+      ctx.arc(tx + 18, 166, 20, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Warm swaying hawker light cones
-    for (const lx of [100, 290]) {
-      const sway = Math.sin(this.tick * 0.03 + lx) * 4;
-      ctx.strokeStyle = '#64748b';
+    // 2. Cozy Wooden Kopitiam Awning, Swaying Paper Lanterns & Hanging Ferns
+    const roofGrad = ctx.createLinearGradient(0, 0, 0, 38);
+    roofGrad.addColorStop(0, '#3e2723');
+    roofGrad.addColorStop(1, '#5d4037');
+    ctx.fillStyle = roofGrad;
+    ctx.fillRect(0, 0, this.width, 34);
+    ctx.fillStyle = '#8d6e63';
+    ctx.fillRect(0, 32, this.width, 5);
+
+    // Swaying Ghibli Paper Lanterns with warm glow halos!
+    for (const lx of [75, 195, 325, 445, 575]) {
+      const sway = Math.sin(this.tick * 0.045 + lx * 0.02) * 3.5;
+      ctx.strokeStyle = '#3e2723';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(lx, 32);
-      ctx.lineTo(lx + sway, 58);
+      ctx.moveTo(lx, 34);
+      ctx.lineTo(lx + sway, 48);
       ctx.stroke();
-      const cone = ctx.createRadialGradient(lx + sway, 62, 4, lx + sway, 130, 110);
-      cone.addColorStop(0, 'rgba(254, 240, 138, 0.25)');
-      cone.addColorStop(1, 'rgba(254, 240, 138, 0)');
-      ctx.fillStyle = cone;
+
+      const halo = ctx.createRadialGradient(lx + sway, 58, 3, lx + sway, 58, 42);
+      halo.addColorStop(0, 'rgba(255, 213, 128, 0.55)');
+      halo.addColorStop(1, 'rgba(255, 167, 38, 0)');
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.moveTo(lx + sway - 14, 58);
-      ctx.lineTo(lx + sway + 14, 58);
-      ctx.lineTo(lx + sway + 85, 220);
-      ctx.lineTo(lx + sway - 85, 220);
-      ctx.closePath();
+      ctx.arc(lx + sway, 58, 42, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#fef08a';
+
+      const lg = ctx.createRadialGradient(lx + sway - 3, 55, 2, lx + sway, 58, 14);
+      lg.addColorStop(0, '#fff3e0');
+      lg.addColorStop(0.55, '#ff8a65');
+      lg.addColorStop(1, '#d84315');
+      ctx.fillStyle = lg;
       ctx.beginPath();
-      ctx.arc(lx + sway, 60, 7, 0, Math.PI * 2);
+      ctx.ellipse(lx + sway, 58, 11, 13, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#3e2723';
+      ctx.fillRect(lx + sway - 5, 45, 10, 3);
+      ctx.fillRect(lx + sway - 5, 69, 10, 3);
     }
 
-    for (const fx of [185, 405]) {
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(fx - 2, 32, 4, 18);
-      const bladeSpan = Math.abs(Math.sin(this.tick * 0.22)) * 42 + 10;
-      ctx.fillStyle = '#cbd5e1';
-      ctx.beginPath();
-      ctx.ellipse(fx, 50, bladeSpan, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Kopitiam Tiled Floor
-    const floorGrad = ctx.createLinearGradient(0, 165, 0, 260);
-    floorGrad.addColorStop(0, '#334155');
-    floorGrad.addColorStop(1, '#1e293b');
+    // Warm Terracotta Kopitiam Floor
+    const floorGrad = ctx.createLinearGradient(0, 165, 0, 265);
+    floorGrad.addColorStop(0, '#4e3b38');
+    floorGrad.addColorStop(1, '#312322');
     ctx.fillStyle = floorGrad;
     ctx.fillRect(0, 165, this.width, 100);
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-    ctx.lineWidth = 1.5;
-    for (let x = 0; x < this.width; x += 40) {
-      ctx.beginPath();
-      ctx.moveTo(x, 165);
-      ctx.lineTo(x, 265);
-      ctx.stroke();
-    }
 
-    // 3. Uncle Muthu's Kopitiam Drink Stall
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(485, 42, 112, 155);
-    ctx.fillStyle = '#14532d';
-    ctx.fillRect(485, 42, 112, 34);
-    ctx.fillStyle = '#fef08a';
-    ctx.font = 'bold 14px Inter, sans-serif';
-    ctx.fillText('TEH • KOPI', 502, 65);
-    ctx.fillStyle = '#475569';
+    // 3. Uncle Muthu's Cozy Kopitiam Drink Stall
+    ctx.fillStyle = '#f5ebe0';
+    ctx.beginPath();
+    ctx.roundRect(485, 44, 112, 152, 10);
+    ctx.fill();
+    ctx.fillStyle = '#2e6f40';
+    ctx.beginPath();
+    ctx.roundRect(485, 44, 112, 32, [10, 10, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 13px Inter, sans-serif';
+    ctx.fillText('☕ TEH • KOPI', 498, 65);
+    ctx.fillStyle = '#795548';
     ctx.fillRect(485, 138, 112, 58);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(485, 134, 112, 7);
 
-    const pullCycle = Math.sin(this.tick * 0.14);
-    ctx.fillStyle = '#8d5524';
+    // Cute Uncle Muthu with rosy cheeks & smooth Teh Tarik arc
+    const pullCycle = Math.sin(this.tick * 0.12);
+    ctx.fillStyle = '#a4693b';
     ctx.beginPath();
-    ctx.arc(544, 96, 11, 0, Math.PI * 2);
+    ctx.arc(544, 96, 12, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = '#f1f5f9';
     ctx.beginPath();
-    ctx.arc(544, 90, 11, Math.PI, 0);
+    ctx.arc(544, 90, 12, Math.PI, 0);
     ctx.fill();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = 'rgba(255, 138, 128, 0.55)';
     ctx.beginPath();
-    ctx.roundRect(530, 108, 28, 26, 6);
+    ctx.arc(538, 98, 2.5, 0, Math.PI * 2);
+    ctx.arc(550, 98, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff8e7';
+    ctx.beginPath();
+    ctx.roundRect(530, 108, 28, 26, 8);
     ctx.fill();
 
-    // Smooth Teh Tarik arc
     const streamLen = 14 + (pullCycle + 1) * 10;
     ctx.strokeStyle = '#d79e5b';
     ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(524, 104);
-    ctx.quadraticCurveTo(520, 104 + streamLen * 0.5, 524, 104 + streamLen);
+    ctx.quadraticCurveTo(519, 104 + streamLen * 0.5, 524, 104 + streamLen);
     ctx.stroke();
 
     if (state.selectedDrink !== 'none') {
-      const waveY = 98 + Math.sin(this.tick * 0.25) * 4;
-      ctx.fillStyle = state.selectedDrink === 'teh_peng' ? '#a1622f' : '#dce775';
+      const waveY = 98 + Math.sin(this.tick * 0.22) * 4;
+      ctx.fillStyle = state.selectedDrink === 'teh_peng' ? '#b8763e' : '#dce775';
       ctx.beginPath();
-      ctx.roundRect(568, waveY, 16, 22, 4);
+      ctx.roundRect(568, waveY, 17, 23, 5);
       ctx.fill();
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 2;
@@ -704,21 +741,21 @@ export class KopitiamSceneRenderer {
       ctx.stroke();
     }
 
-    // 4. 4 Kopitiam Tables
+    // 4. 4 Cozy Kopitiam Tables
     for (const tc of this.tableCoords) {
       this.drawTable(ctx, tc.x, tc.y, state.tables[tc.id]);
     }
 
-    // 5. Backlit Hawker Stall Signboard & PoV Customer
-    const signGrad = ctx.createLinearGradient(610, 32, 950, 72);
-    signGrad.addColorStop(0, '#991b1b');
-    signGrad.addColorStop(0.5, state.location.signColor);
-    signGrad.addColorStop(1, '#991b1b');
+    // 5. Warm Hand-Painted Signboard & Cute Ghibli PoV Customer
+    const signGrad = ctx.createLinearGradient(610, 32, 950, 74);
+    signGrad.addColorStop(0, '#9e2a2b');
+    signGrad.addColorStop(0.5, '#c94c38');
+    signGrad.addColorStop(1, '#9e2a2b');
     ctx.fillStyle = signGrad;
     ctx.beginPath();
-    ctx.roundRect(610, 34, 340, 42, 8);
+    ctx.roundRect(610, 34, 340, 42, 12);
     ctx.fill();
-    ctx.strokeStyle = '#fde047';
+    ctx.strokeStyle = '#fde68a';
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
@@ -727,7 +764,7 @@ export class KopitiamSceneRenderer {
     ctx.fillText('兴兴麻辣香锅 • HENG HENG', 636, 61);
 
     if (state.famousLevel > 0) {
-      ctx.fillStyle = '#facc15';
+      ctx.fillStyle = '#fde047';
       ctx.beginPath();
       ctx.arc(926, 55, 13, 0, Math.PI * 2);
       ctx.fill();
@@ -739,12 +776,12 @@ export class KopitiamSceneRenderer {
     for (let q = Math.min(3, state.queueCount) - 1; q >= 0; q--) {
       const qx = 835 + q * 34;
       const qy = 148 + (q % 2) * 8;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillStyle = 'rgba(30, 27, 46, 0.55)';
       ctx.beginPath();
       ctx.arc(qx, qy - 16, 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.roundRect(qx - 18, qy, 36, 56, 12);
+      ctx.roundRect(qx - 18, qy, 36, 56, 14);
       ctx.fill();
     }
 
@@ -752,29 +789,32 @@ export class KopitiamSceneRenderer {
       this.drawPovCustomer(ctx, 712, 108, state.currentOrder, state.trickCaught);
     }
 
-    // 6. FOREGROUND PoV STAINLESS STEEL COUNTER
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.15)';
+    // 6. FOREGROUND WARM WOOD & STAINLESS PoV COUNTER
+    ctx.fillStyle = 'rgba(255, 245, 230, 0.14)';
     ctx.fillRect(605, 180, 355, 66);
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    ctx.fillStyle = 'rgba(255, 248, 235, 0.5)';
     ctx.fillRect(605, 242, 355, 4);
 
-    const steelGrad = ctx.createLinearGradient(0, 246, 0, 340);
-    steelGrad.addColorStop(0, '#94a3b8');
-    steelGrad.addColorStop(0.15, '#64748b');
-    steelGrad.addColorStop(1, '#334155');
-    ctx.fillStyle = steelGrad;
+    const counterGrad = ctx.createLinearGradient(0, 246, 0, 340);
+    counterGrad.addColorStop(0, '#b08968');
+    counterGrad.addColorStop(0.18, '#8c6244');
+    counterGrad.addColorStop(1, '#583823');
+    ctx.fillStyle = counterGrad;
     ctx.fillRect(0, 246, this.width, 94);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.fillStyle = 'rgba(255, 237, 213, 0.4)';
     ctx.fillRect(0, 246, this.width, 3);
 
-    // Chiller Frost Mist
+    // Cute Sleeping/Tail-Swishing Kopitiam Calico Cat on Counter!
+    this.drawKopitiamCat(ctx, 646, 236);
+
+    // Soft Cool Mist over Chiller
     if (state.activeTab === 'chiller') {
       for (let m = 0; m < 7; m++) {
-        const mx = 50 + ((m * 85 + this.tick * 1.4) % 520);
-        const my = 278 + Math.sin(this.tick * 0.08 + m) * 8;
-        ctx.fillStyle = 'rgba(224, 247, 250, 0.22)';
+        const mx = 50 + ((m * 85 + this.tick * 1.1) % 520);
+        const my = 278 + Math.sin(this.tick * 0.07 + m) * 7;
+        ctx.fillStyle = 'rgba(236, 254, 255, 0.25)';
         ctx.beginPath();
-        ctx.ellipse(mx, my, 28, 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(mx, my, 32, 9, 0, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -785,7 +825,7 @@ export class KopitiamSceneRenderer {
       this.drawPovRedBasket(ctx, 790, 284 - Math.floor(this.bowlBounce * 0.8), state.scoopIds);
     }
 
-    // 7. Realistic Tossed Ingredient Sprites, Particles & Popups
+    // 7. Tossed Ingredient Sprites, Particles & Popups
     for (let i = this.tossedFoods.length - 1; i >= 0; i--) {
       const f = this.tossedFoods[i];
       f.x += f.vx;
@@ -827,7 +867,7 @@ export class KopitiamSceneRenderer {
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - p.life / p.maxLife);
       ctx.font = 'bold 16px Inter, sans-serif';
-      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.fillText(p.text, p.x + 2, p.y + 2);
       ctx.fillStyle = p.color;
       ctx.fillText(p.text, p.x, p.y);
@@ -835,6 +875,58 @@ export class KopitiamSceneRenderer {
       if (p.life >= p.maxLife) this.popups.splice(i, 1);
     }
 
+    ctx.restore();
+  }
+
+  private drawKopitiamCat(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+    const breathe = Math.sin(this.tick * 0.08) * 1.2;
+    const tailWag = Math.sin(this.tick * 0.12) * 6;
+    ctx.save();
+    // Swishing tail
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - 14, y + 6);
+    ctx.quadraticCurveTo(x - 24, y - 4 + tailWag, x - 20, y - 10 + tailWag);
+    ctx.stroke();
+
+    // Chubby body & head
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 4 + breathe * 0.5, 16, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + 10, y - 4 + breathe, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ears
+    ctx.fillStyle = '#d97706';
+    ctx.beginPath();
+    ctx.moveTo(x + 3, y - 11 + breathe);
+    ctx.lineTo(x + 6, y - 19 + breathe);
+    ctx.lineTo(x + 10, y - 12 + breathe);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y - 12 + breathe);
+    ctx.lineTo(x + 16, y - 19 + breathe);
+    ctx.lineTo(x + 18, y - 10 + breathe);
+    ctx.fill();
+
+    // Closed happy eyes & blush
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x + 7, y - 4 + breathe, 2.2, 0, Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 14, y - 4 + breathe, 2.2, 0, Math.PI);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 138, 128, 0.7)';
+    ctx.beginPath();
+    ctx.arc(x + 5, y - 1 + breathe, 2, 0, Math.PI * 2);
+    ctx.arc(x + 16, y - 1 + breathe, 2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1109,28 +1201,36 @@ export class KopitiamSceneRenderer {
       ctx.fill();
     }
 
-    // Eyes
-    ctx.fillStyle = '#111827';
+    // Cute Ghibli Anime Eyes with Sparkling Catchlights!
     if (!blink) {
-      ctx.beginPath();
-      ctx.arc(x + 4, y + 18, 3.5, 0, Math.PI * 2);
-      ctx.arc(x + 26, y + 18, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(x + 5, y + 17, 1.2, 0, Math.PI * 2);
-      ctx.arc(x + 27, y + 17, 1.2, 0, Math.PI * 2);
-      ctx.fill();
+      for (const ex of [x + 4, x + 26]) {
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.ellipse(ex, y + 18, 4.2, 5.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex - 1.3, y + 16, 1.8, 0, Math.PI * 2);
+        ctx.arc(ex + 1.5, y + 20, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#374151';
       ctx.beginPath();
-      ctx.moveTo(x, y + 18);
-      ctx.lineTo(x + 8, y + 18);
-      ctx.moveTo(x + 22, y + 18);
-      ctx.lineTo(x + 30, y + 18);
+      ctx.arc(x + 4, y + 19, 4, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x + 26, y + 19, 4, Math.PI, 0);
       ctx.stroke();
     }
+
+    // Rosy Ghibli Cheek Blush
+    ctx.fillStyle = 'rgba(255, 138, 128, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(x - 2, y + 24, 5, 3, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 32, y + 24, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
 
     // Mouth
     ctx.strokeStyle = trickCaught || patRatio < 0.35 ? '#b91c1c' : '#7c2d12';
