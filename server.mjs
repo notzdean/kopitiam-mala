@@ -152,33 +152,36 @@ Reply in 100% authentic, expressive Singlish (use lah, sia, leh, lor, hor, shiok
   }
 }
 
+async function synthesizeTtsDataUrl(text, voiceName = 'Puck') {
+  const data = await callGemini('gemini-3.8-flash-tts', {
+    contents: [{ parts: [{ text }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName },
+        },
+      },
+    },
+  });
+  const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+  if (!part) throw new Error('No audio returned');
+  const mime = (part.inlineData.mimeType || 'audio/wav').toLowerCase();
+  if (mime.includes('wav') || mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg')) {
+    return `data:${mime};base64,${part.inlineData.data}`;
+  }
+  const wavBuf = wrapPcm16AsWav(Buffer.from(part.inlineData.data, 'base64'), 24000, 1);
+  return `data:audio/wav;base64,${wavBuf.toString('base64')}`;
+}
+
 async function handleTts(req, res) {
   if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
   try {
     const payload = JSON.parse((await readBody(req)) || '{}');
     const text = (payload.text || '').trim();
     if (!text) return sendJson(res, 400, { error: 'text required' });
-
-    const data = await callGemini('gemini-3.8-flash-tts', {
-      contents: [{ parts: [{ text }] }],
-      generationConfig: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: payload.voiceName || 'Puck' },
-          },
-        },
-      },
-    });
-    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-    if (!part) throw new Error('No audio returned');
-    const mime = (part.inlineData.mimeType || 'audio/wav').toLowerCase();
-    if (mime.includes('wav') || mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg')) {
-      sendJson(res, 200, { audioDataUrl: `data:${mime};base64,${part.inlineData.data}`, model: 'gemini-3.8-flash-tts' });
-    } else {
-      const wavBuf = wrapPcm16AsWav(Buffer.from(part.inlineData.data, 'base64'), 24000, 1);
-      sendJson(res, 200, { audioDataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`, model: 'gemini-3.8-flash-tts' });
-    }
+    const audioDataUrl = await synthesizeTtsDataUrl(text, payload.voiceName || 'Puck');
+    sendJson(res, 200, { audioDataUrl, model: 'gemini-3.8-flash-tts' });
   } catch (err) {
     sendJson(res, 500, { error: err.message });
   }
@@ -468,6 +471,108 @@ async function handleAudioAsk(req, res) {
   }
 }
 
+async function handleVoiceStudio(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const { mimeType, data: b64 } = stripDataUrlPrefix(payload.audioBase64);
+    const commandText = (payload.commandText || '').trim();
+    if (!b64 && !commandText) {
+      return sendJson(res, 400, { error: 'Missing audioBase64 or commandText' });
+    }
+
+    const prompt = `You are the live AI Voice Command Agent for SHIOK!CUTS, a Singapore photobooth web app.
+Listen to the user's spoken request (or read their command) and convert it into immediate real-time photobooth actions.
+Current state: filter="${payload.currentFilter || 'digicam-2004'}", frame="${payload.currentFrame || 'void-deck-chess'}", brightness=${Number(payload.currentBrightness ?? 1).toFixed(2)}.
+
+Valid filterId values (only set if user asks to change filter/vibe/mood/B&W/retro/neon):
+clean-05x, digicam-2004, kopitiam-warm, pasar-neon, void-deck-film, y2k-cyberpink, east-coast-cool, changi-mono
+
+Valid frameId values (only set if user asks to change frame/border/layout theme):
+void-deck-chess, mama-shop, kopi-floral, hawker-chope, mrt-transit, erp-gantry, pasar-malam, bugis-y2k
+
+Rules:
+- If user says "brighter", "too dark", "more light": set brightnessDelta positive (typically +0.18, or +0.3 for "much brighter").
+- If user says "darker", "too bright", "dimmer", "moody": set brightnessDelta negative (typically -0.18, or -0.3 for "much darker").
+- If user asks for contrast ("punchier", "more contrast" -> +0.15; "softer" -> -0.12).
+- If user asks for warmth ("warmer", "golden" -> +0.15; "cooler", "bluer" -> -0.15).
+- If user asks for ANY sticker or prop (e.g., "sticker of otter", "add an otter", "put chili crab sticker", "cute cat", "sunglasses", "merlion"):
+  set stickerPrompt to a vivid visual description of ONLY that sticker object/character (e.g., "cute smiling Singapore smooth-coated otter waving"),
+  and stickerLabel to a 1-3 word title-case label (e.g., "Otter").
+- If user specifies corner/center ("top left", "top right", "bottom left", "bottom right", "center"): set stickerPosition; else null.
+- If user asks to take/snap a photo ("snap", "cheers", "take photo", "cheese"): set takePhoto true.
+- If user asks to clear/remove stickers: set clearStickers true.
+- If user asks to reset lighting/filter: set resetAdjustments true.
+
+Return ONLY raw JSON:
+{
+  "transcript": "exact heard or input command",
+  "brightnessDelta": 0,
+  "contrastDelta": 0,
+  "warmthDelta": 0,
+  "filterId": null,
+  "frameId": null,
+  "stickerPrompt": null,
+  "stickerLabel": null,
+  "stickerPosition": null,
+  "takePhoto": false,
+  "clearStickers": false,
+  "resetAdjustments": false,
+  "agentReply": "Catchy Singlish confirmation under 14 words"
+}`;
+
+    const parts = b64
+      ? [{ inlineData: { mimeType: mimeType || 'audio/webm', data: b64 } }, { text: prompt }]
+      : [{ text: `User voice/text command: "${commandText}"\n\n${prompt}` }];
+
+    const { parsed, model } = await callGemini4Json(parts, 0.25);
+
+    let stickerImageDataUrl = null;
+    if (parsed.stickerPrompt && typeof parsed.stickerPrompt === 'string' && parsed.stickerPrompt.trim()) {
+      try {
+        const stickerGen = await callGemini('gemini-3-pro-image', {
+          contents: [
+            {
+              parts: [
+                {
+                  text: `Generate a single adorable glossy die-cut vinyl photobooth sticker of: "${parsed.stickerPrompt.trim()}". Give it a clean thick white vinyl sticker outline border around ONLY that single character/object, vibrant studio shine, centered cleanly in the middle of a completely flat solid uniform pure chroma-green #00FF00 background with zero drop shadow and NO text inside the image.`,
+                },
+              ],
+            },
+          ],
+          generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+        });
+        const imgPart = stickerGen?.candidates?.[0]?.content?.parts?.find((p) =>
+          p.inlineData?.mimeType?.startsWith('image/')
+        );
+        if (imgPart?.inlineData?.data) {
+          stickerImageDataUrl = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
+        }
+      } catch {
+        // non-fatal if image generation hiccups
+      }
+    }
+
+    let replyAudioDataUrl = null;
+    if (payload.speakReply !== false && parsed.agentReply) {
+      try {
+        replyAudioDataUrl = await synthesizeTtsDataUrl(parsed.agentReply, 'Aoede');
+      } catch {
+        // non-fatal TTS error
+      }
+    }
+
+    sendJson(res, 200, {
+      ...parsed,
+      stickerImageDataUrl,
+      replyAudioDataUrl,
+      model,
+    });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
 async function handleLyriaBgm(req, res) {
   if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
   try {
@@ -506,6 +611,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlPath === '/api/culture-decode') return handleCultureDecode(req, res);
   if (req.method === 'POST' && urlPath === '/api/voice-order') return handleVoiceOrder(req, res);
   if (req.method === 'POST' && urlPath === '/api/audio-ask') return handleAudioAsk(req, res);
+  if (req.method === 'POST' && urlPath === '/api/voice-studio') return handleVoiceStudio(req, res);
   if (req.method === 'POST' && urlPath === '/api/lyria-bgm') return handleLyriaBgm(req, res);
   if (req.method === 'POST' && urlPath === '/api/share-strip') {
     try {

@@ -25,6 +25,7 @@ import { FILTER_PRESETS } from '../data/filters';
 import { FRAME_CATEGORIES, FRAME_THEMES } from '../data/frames';
 import { getStickerImageUrl, STICKERS } from '../data/stickers';
 import {
+  CameraAdjustments,
   CapturedShot,
   FilterPreset,
   FrameCategory,
@@ -35,6 +36,7 @@ import {
 } from '../types/photobooth';
 import { renderStripToCanvas } from '../utils/canvasRenderer';
 import { generatePhotoboothGif } from '../utils/gifExporter';
+import { recordMicClip, VoiceStudioRequest, VoiceStudioResult } from '../utils/stickerfyClient';
 
 interface StripStudioProps {
   layout: StripLayoutSpec;
@@ -43,9 +45,14 @@ interface StripStudioProps {
   onSelectFrame: (frame: FrameTheme) => void;
   selectedFilter: FilterPreset;
   onSelectFilter: (filter: FilterPreset) => void;
+  adjustments: CameraAdjustments;
+  onResetAdjustments: () => void;
   placedStickers: PlacedSticker[];
   customStickers?: StickerDefinition[];
   onUpdateStickers: (stickers: PlacedSticker[]) => void;
+  onVoiceStudioCommand: (
+    req: Omit<VoiceStudioRequest, 'currentFilter' | 'currentFrame' | 'currentBrightness'>
+  ) => Promise<VoiceStudioResult>;
   caption: string;
   onChangeCaption: (c: string) => void;
   showDateStamp: boolean;
@@ -73,9 +80,12 @@ export const StripStudio: React.FC<StripStudioProps> = ({
   onSelectFrame,
   selectedFilter,
   onSelectFilter,
+  adjustments,
+  onResetAdjustments,
   placedStickers,
   customStickers = [],
   onUpdateStickers,
+  onVoiceStudioCommand,
   caption,
   onChangeCaption,
   showDateStamp,
@@ -114,6 +124,8 @@ export const StripStudio: React.FC<StripStudioProps> = ({
     null
   );
   const [exportSuccessMsg, setExportSuccessMsg] = useState<string | null>(null);
+  const [studioVoiceBusy, setStudioVoiceBusy] = useState(false);
+  const [studioVoiceInput, setStudioVoiceInput] = useState('');
 
   // Drag state
   const dragStateRef = useRef<{
@@ -154,12 +166,14 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       showDateStamp,
       showSgTimestamp,
       lens05xVignette,
+      adjustments,
       burstIndex: liveMotionPreview ? motionStep : undefined,
     });
   }, [
     layout,
     selectedFrame,
     selectedFilter,
+    adjustments,
     shots,
     caption,
     showDateStamp,
@@ -273,8 +287,35 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       showDateStamp,
       showSgTimestamp,
       lens05xVignette,
+      adjustments,
     });
     return c.toDataURL('image/jpeg', 0.85);
+  };
+
+  const runStudioVoice = async (
+    req: Omit<VoiceStudioRequest, 'currentFilter' | 'currentFrame' | 'currentBrightness'>
+  ) => {
+    if (studioVoiceBusy) return;
+    setStudioVoiceBusy(true);
+    try {
+      const res = await onVoiceStudioCommand(req);
+      flashToast(res.agentReply || '✨ Applied voice command!');
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : 'Voice studio failed');
+    } finally {
+      setStudioVoiceBusy(false);
+    }
+  };
+
+  const handleStudioSpeak = async () => {
+    if (studioVoiceBusy) return;
+    flashToast('🎤 Listening 3s... Say "brighter", "darker", "sticker of otter"!');
+    try {
+      const audioBase64 = await recordMicClip(3000);
+      await runStudioVoice({ audioBase64 });
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : 'Mic capture failed');
+    }
   };
 
   const handleAiBestieRoast = async () => {
@@ -351,6 +392,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
         showDateStamp,
         showSgTimestamp,
         lens05xVignette,
+        adjustments,
       });
       const pngBase64 = exportCanvas.toDataURL('image/png');
       const res = await fetch('/api/share-strip', {
@@ -385,6 +427,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       showDateStamp,
       showSgTimestamp,
       lens05xVignette,
+      adjustments,
     });
     const url = exportCanvas.toDataURL('image/png');
     const a = document.createElement('a');
@@ -409,6 +452,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
         showDateStamp,
         showSgTimestamp,
         lens05xVignette,
+        adjustments,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -442,6 +486,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       showDateStamp,
       showSgTimestamp,
       lens05xVignette,
+      adjustments,
     });
     exportCanvas.toBlob(async (blob) => {
       if (!blob) return;
@@ -630,6 +675,52 @@ export const StripStudio: React.FC<StripStudioProps> = ({
 
       {/* RIGHT: CUSTOMIZATION & EXPORT STUDIO DECK */}
       <div className="lg:col-span-6 xl:col-span-7 bg-[#15151e]/90 border border-white/12 rounded-3xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl">
+        {/* Compact Voice Sticker Agent Bar */}
+        <div className="mb-4 p-3 rounded-2xl bg-gradient-to-r from-[#0e2229] to-[#231428] border border-cyan-400/30 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={studioVoiceBusy}
+            onClick={handleStudioSpeak}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-400 text-[#051923] font-bold text-xs cursor-pointer disabled:opacity-50"
+          >
+            🎤 {studioVoiceBusy ? 'Working...' : 'Voice Sticker (3s)'}
+          </button>
+          <form
+            className="flex-1 min-w-[180px] flex gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cmd = studioVoiceInput.trim();
+              if (!cmd) return;
+              setStudioVoiceInput('');
+              void runStudioVoice({ commandText: cmd });
+            }}
+          >
+            <input
+              type="text"
+              value={studioVoiceInput}
+              onChange={(e) => setStudioVoiceInput(e.target.value)}
+              placeholder='Try: "brighter", "darker", "sticker of otter"...'
+              className="flex-1 bg-black/45 border border-white/15 rounded-xl px-2.5 py-1 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-cyan-400"
+            />
+            <button
+              type="submit"
+              disabled={studioVoiceBusy || !studioVoiceInput.trim()}
+              className="px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white cursor-pointer disabled:opacity-40"
+            >
+              Apply
+            </button>
+          </form>
+          {Math.abs(adjustments.brightness - 1) > 0.02 && (
+            <button
+              type="button"
+              onClick={onResetAdjustments}
+              className="px-2 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-mono-code text-amber-200 cursor-pointer"
+            >
+              ☀️ {Math.round(adjustments.brightness * 100)}% ✕
+            </button>
+          )}
+        </div>
+
         {/* Studio Tabs */}
         <div className="grid grid-cols-4 gap-2 p-1.5 rounded-2xl bg-black/40 border border-white/10 mb-5">
           {(

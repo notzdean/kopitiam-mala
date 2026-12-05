@@ -20,15 +20,18 @@ import {
 import { FaceLandmarker, FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { FILTER_PRESETS } from '../data/filters';
 import { getStickerImageUrl } from '../data/stickers';
-import { CapturedShot, FilterPreset, StickerDefinition, StripLayoutSpec } from '../types/photobooth';
+import { CapturedShot, CameraAdjustments, FilterPreset, StickerDefinition, StripLayoutSpec } from '../types/photobooth';
+import { buildEffectiveCssFilter } from '../utils/canvasRenderer';
 import { generateDemoShots } from '../utils/demoPoses';
-import { stickerfyFromImageDataUrl } from '../utils/stickerfyClient';
+import { recordMicClip, stickerfyFromImageDataUrl, VoiceStudioRequest, VoiceStudioResult } from '../utils/stickerfyClient';
 import { playCountdownBeep, playShutterSound } from '../utils/soundEffects';
 
 interface CameraBoothProps {
   layout: StripLayoutSpec;
   selectedFilter: FilterPreset;
   onSelectFilter: (f: FilterPreset) => void;
+  adjustments: CameraAdjustments;
+  onResetAdjustments: () => void;
   shots: (CapturedShot | undefined)[];
   onUpdateShots: (shots: (CapturedShot | undefined)[]) => void;
   showDateStamp: boolean;
@@ -37,6 +40,9 @@ interface CameraBoothProps {
   onToggleLens05x: () => void;
   customStickers: StickerDefinition[];
   onAddScannedSticker: (sticker: StickerDefinition) => void;
+  onVoiceStudioCommand: (
+    req: Omit<VoiceStudioRequest, 'currentFilter' | 'currentFrame' | 'currentBrightness'>
+  ) => Promise<VoiceStudioResult>;
   onProceedToStudio: () => void;
 }
 
@@ -44,6 +50,8 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   layout,
   selectedFilter,
   onSelectFilter,
+  adjustments,
+  onResetAdjustments,
   shots,
   onUpdateShots,
   showDateStamp,
@@ -52,6 +60,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   onToggleLens05x,
   customStickers,
   onAddScannedSticker,
+  onVoiceStudioCommand,
   onProceedToStudio,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -76,6 +85,14 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   const [vSignEnabled, setVSignEnabled] = useState(true);
   const [smileEnabled, setSmileEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceStickerMode, setVoiceStickerMode] = useState(false);
+  const [voiceAgentBusy, setVoiceAgentBusy] = useState(false);
+  const voiceAgentBusyRef = useRef(false);
+  voiceAgentBusyRef.current = voiceAgentBusy;
+  const voiceCooldownUntilRef = useRef(0);
+  const [micLevel, setMicLevel] = useState(0);
+  const [voiceCommandInput, setVoiceCommandInput] = useState('');
+  const [voiceAgentStatus, setVoiceAgentStatus] = useState<{ transcript?: string; reply?: string } | null>(null);
   const [itemScanEnabled, setItemScanEnabled] = useState(true);
   const [scanProgress, setScanProgress] = useState(0);
   const [stickerBusy, setStickerBusy] = useState(false);
@@ -609,6 +626,175 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
     };
   }, [voiceEnabled, triggerHandsFreeSnap]);
 
+  const executeVoiceStudio = useCallback(
+    async (req: Omit<VoiceStudioRequest, 'currentFilter' | 'currentFrame' | 'currentBrightness'>) => {
+      if (voiceAgentBusyRef.current) return;
+      voiceAgentBusyRef.current = true;
+      setVoiceAgentBusy(true);
+      setTriggerBanner('🎙️ Gemini Voice Agent working...');
+      try {
+        const res = await onVoiceStudioCommand(req);
+        voiceCooldownUntilRef.current = Date.now() + (res.replyAudioDataUrl ? 2600 : 800);
+        setVoiceAgentStatus({ transcript: res.transcript, reply: res.agentReply });
+        if (res.generatedSticker) {
+          setTriggerBanner(`🪄 Added "${res.generatedSticker.name}" sticker!`);
+        } else if (res.agentReply) {
+          setTriggerBanner(`🎙️ ${res.agentReply}`);
+        } else {
+          setTriggerBanner('✨ Booth updated!');
+        }
+        setTimeout(() => setTriggerBanner(null), 2600);
+        if (res.takePhoto) {
+          triggerHandsFreeSnap('🎙️ VOICE SNAP!');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Voice agent error';
+        setTriggerBanner(`⚠️ ${msg}`);
+        setTimeout(() => setTriggerBanner(null), 2400);
+      } finally {
+        voiceAgentBusyRef.current = false;
+        setVoiceAgentBusy(false);
+      }
+    },
+    [onVoiceStudioCommand, triggerHandsFreeSnap]
+  );
+
+  // Real-Time Hands-Free "Voice Sticker Mode" using WebAudio RMS VAD + MediaRecorder + Gemini Audio
+  useEffect(() => {
+    if (!voiceStickerMode) {
+      setMicLevel(0);
+      return;
+    }
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let audioCtx: AudioContext | null = null;
+    let rafTimer = 0;
+    let activeRec: MediaRecorder | null = null;
+    let silenceTimer: ReturnType<typeof setTimeout> | null = null;
+    let maxTimer: ReturnType<typeof setTimeout> | null = null;
+    let speaking = false;
+
+    const startVadLoop = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        audioCtx = new AudioContext();
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+
+        const finishUtterance = () => {
+          if (!speaking) return;
+          speaking = false;
+          if (silenceTimer) clearTimeout(silenceTimer);
+          if (maxTimer) clearTimeout(maxTimer);
+          silenceTimer = null;
+          maxTimer = null;
+          if (activeRec && activeRec.state !== 'inactive') {
+            activeRec.stop();
+          }
+        };
+
+        const beginUtterance = () => {
+          if (!stream || speaking || voiceAgentBusyRef.current) return;
+          speaking = true;
+          const chunks: BlobPart[] = [];
+          const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          activeRec = rec;
+          rec.ondataavailable = (ev) => {
+            if (ev.data.size > 0) chunks.push(ev.data);
+          };
+          rec.onstop = () => {
+            if (cancelled || chunks.length === 0) return;
+            const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+            if (blob.size < 1800) return;
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const audioBase64 = String(reader.result || '');
+              if (audioBase64) void executeVoiceStudio({ audioBase64 });
+            };
+            reader.readAsDataURL(blob);
+          };
+          rec.start();
+          maxTimer = setTimeout(finishUtterance, 4500);
+        };
+
+        const tick = () => {
+          if (cancelled) return;
+          analyser.getFloatTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+          const rms = Math.sqrt(sum / buf.length);
+          setMicLevel(Math.min(1, rms * 10));
+
+          const now = Date.now();
+          if (!voiceAgentBusyRef.current && now > voiceCooldownUntilRef.current) {
+            if (rms > 0.032) {
+              if (!speaking) {
+                beginUtterance();
+              }
+              if (silenceTimer) {
+                clearTimeout(silenceTimer);
+                silenceTimer = null;
+              }
+            } else if (speaking && !silenceTimer) {
+              silenceTimer = setTimeout(finishUtterance, 900);
+            }
+          }
+          rafTimer = window.setTimeout(tick, 90);
+        };
+        tick();
+      } catch {
+        setTriggerBanner('🎙️ Allow microphone to use live Voice Sticker Mode');
+        setVoiceStickerMode(false);
+        setTimeout(() => setTriggerBanner(null), 2600);
+      }
+    };
+
+    void startVadLoop();
+
+    return () => {
+      cancelled = true;
+      if (rafTimer) clearTimeout(rafTimer);
+      if (silenceTimer) clearTimeout(silenceTimer);
+      if (maxTimer) clearTimeout(maxTimer);
+      try {
+        if (activeRec && activeRec.state !== 'inactive') activeRec.stop();
+      } catch {
+        // ignore
+      }
+      audioCtx?.close().catch(() => {});
+      stream?.getTracks().forEach((t) => t.stop());
+      setMicLevel(0);
+    };
+  }, [voiceStickerMode, executeVoiceStudio]);
+
+  const handleTapSpeakCommand = async () => {
+    if (voiceAgentBusy) return;
+    setTriggerBanner('🎤 Listening for 3s... Say "brighter", "darker", "sticker of otter"!');
+    try {
+      const audioBase64 = await recordMicClip(3000);
+      await executeVoiceStudio({ audioBase64 });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Mic capture failed';
+      setTriggerBanner(`⚠️ ${msg}`);
+      setTimeout(() => setTriggerBanner(null), 2400);
+    }
+  };
+
+  const handleTextVoiceCommand = async (rawText?: string) => {
+    const cmd = (rawText ?? voiceCommandInput).trim();
+    if (!cmd || voiceAgentBusy) return;
+    if (!rawText) setVoiceCommandInput('');
+    await executeVoiceStudio({ commandText: cmd });
+  };
+
   const handleStartAutoBooth = async () => {
     if (isAutoShooting || !cameraReady) return;
     setIsAutoShooting(true);
@@ -840,6 +1026,21 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
 
             <button
               type="button"
+              id="btn-voice-sticker-mode"
+              onClick={() => setVoiceStickerMode((v) => !v)}
+              title='Real-time Voice Command Agent: say "brighter", "darker", or "sticker of otter"!'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                voiceStickerMode
+                  ? 'bg-cyan-500/25 border-cyan-300/70 text-cyan-200 animate-pulse'
+                  : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              🎙️ Voice Sticker {voiceStickerMode ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setItemScanEnabled((s) => !s)}
               title="Auto sticker-fy physical items held up to the camera!"
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
@@ -871,7 +1072,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
             muted
             autoPlay
             style={{
-              filter: selectedFilter.cssFilter,
+              filter: buildEffectiveCssFilter(selectedFilter, adjustments),
               transform: mirrored ? 'scaleX(-1)' : 'none',
             }}
             className={`w-full h-full object-cover transition-all duration-200 ${
@@ -905,8 +1106,15 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
           <div className="pointer-events-none absolute inset-4 flex flex-col justify-between">
             <div className="flex justify-between items-start">
               <div className="w-6 h-6 border-t-2 border-l-2 border-white/60 rounded-tl-sm" />
-              <div className="px-2.5 py-0.5 rounded bg-black/55 text-[11px] font-mono-code text-emerald-400 border border-white/10">
-                {selectedFilter.name.toUpperCase()} • {filledCount}/{layout.shotCount} CUTS
+              <div className="px-2.5 py-0.5 rounded bg-black/55 text-[11px] font-mono-code text-emerald-400 border border-white/10 flex items-center gap-2">
+                <span>
+                  {selectedFilter.name.toUpperCase()} • {filledCount}/{layout.shotCount} CUTS
+                </span>
+                {Math.abs(adjustments.brightness - 1) > 0.02 && (
+                  <span className="text-amber-300 font-bold" id="badge-booth-brightness">
+                    • {adjustments.brightness >= 1 ? '☀️' : '🌙'} {Math.round(adjustments.brightness * 100)}%
+                  </span>
+                )}
               </div>
               <div className="w-6 h-6 border-t-2 border-r-2 border-white/60 rounded-tr-sm" />
             </div>
@@ -1053,6 +1261,116 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
           {/* White Shutter Flash */}
           {flashActive && (
             <div className="pointer-events-none absolute inset-0 bg-white animate-shutter-flash" />
+          )}
+        </div>
+
+        {/* REAL-TIME VOICE STICKER & BOOTH AGENT BAR */}
+        <div className="mt-4 p-3 rounded-2xl bg-gradient-to-r from-[#0e2229] via-[#131d2c] to-[#231428] border border-cyan-400/30 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-[11px] font-mono-code font-bold text-cyan-200">
+                🎙️ VOICE STICKER AGENT
+              </span>
+              {voiceStickerMode && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300 font-mono-code">
+                  <span
+                    className="inline-block w-2 h-2 rounded-full bg-emerald-400 transition-transform"
+                    style={{ transform: `scale(${1 + micLevel * 1.1})` }}
+                  />
+                  Live Mic Active
+                </span>
+              )}
+              {Math.abs(adjustments.brightness - 1) > 0.02 && (
+                <button
+                  type="button"
+                  onClick={onResetAdjustments}
+                  title="Click to reset brightness/contrast"
+                  className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-mono-code font-bold text-amber-200 cursor-pointer"
+                >
+                  ☀️ {Math.round(adjustments.brightness * 100)}% • Reset ✕
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                id="btn-voice-sticker-tap"
+                disabled={voiceAgentBusy}
+                onClick={handleTapSpeakCommand}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-400 text-[#051923] font-bold text-xs shadow hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                {voiceAgentBusy ? 'Thinking...' : 'Speak (3s)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceStickerMode((v) => !v)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                  voiceStickerMode
+                    ? 'bg-emerald-400/25 border-emerald-300 text-emerald-200'
+                    : 'bg-white/5 border-white/15 text-white/70 hover:text-white'
+                }`}
+              >
+                {voiceStickerMode ? 'Hands-Free: ON' : 'Hands-Free: OFF'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <form
+              className="flex-1 min-w-[200px] flex gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleTextVoiceCommand();
+              }}
+            >
+              <input
+                id="input-voice-studio"
+                type="text"
+                value={voiceCommandInput}
+                onChange={(e) => setVoiceCommandInput(e.target.value)}
+                placeholder='Say or type: "make it brighter", "darker", "sticker of otter"...'
+                className="flex-1 bg-black/45 border border-white/15 rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:border-cyan-400"
+              />
+              <button
+                type="submit"
+                id="btn-voice-studio-send"
+                disabled={voiceAgentBusy || !voiceCommandInput.trim()}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white transition cursor-pointer disabled:opacity-40"
+              >
+                Run
+              </button>
+            </form>
+
+            <div className="flex flex-wrap gap-1">
+              {[
+                { label: '☀️ Brighter', cmd: 'make it brighter' },
+                { label: '🌙 Darker', cmd: 'make it darker' },
+                { label: '🦦 Sticker: Otter', cmd: 'add a cute sticker of otter' },
+                { label: '↺ Reset', cmd: 'reset lighting' },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={voiceAgentBusy}
+                  onClick={() => void handleTextVoiceCommand(chip.cmd)}
+                  className="px-2 py-1 rounded-lg bg-white/8 hover:bg-white/16 border border-white/12 text-[11px] font-semibold text-white/85 cursor-pointer disabled:opacity-50"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {voiceAgentStatus && (
+            <div
+              id="voice-agent-status"
+              className="text-[11px] font-mono-code text-cyan-100/90 bg-black/35 rounded-xl px-2.5 py-1.5 border border-cyan-400/20 flex flex-wrap gap-2 justify-between"
+            >
+              <span>🗣️ "{voiceAgentStatus.transcript || 'command'}"</span>
+              <span className="text-amber-300 font-bold">⚡ {voiceAgentStatus.reply}</span>
+            </div>
           )}
         </div>
 
@@ -1220,7 +1538,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
                     <img
                       src={shot.primaryDataUrl}
                       alt={`Cut ${idx + 1}`}
-                      style={{ filter: selectedFilter.cssFilter }}
+                      style={{ filter: buildEffectiveCssFilter(selectedFilter, adjustments) }}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">

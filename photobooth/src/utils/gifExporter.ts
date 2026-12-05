@@ -81,7 +81,8 @@ export async function generatePhotoboothGif(
           opts.filter,
           opts.showDateStamp,
           opts.lens05xVignette,
-          14
+          14,
+          opts.adjustments
         );
 
         // Mini frame badge at bottom

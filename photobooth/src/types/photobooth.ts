@@ -75,3 +75,9 @@ export interface CapturedShot {
   burstDataUrls: string[];
   timestamp: number;
 }
+
+export interface CameraAdjustments {
+  brightness: number; // default 1.0 (0.5 .. 1.7)
+  contrast: number;   // default 1.0 (0.7 .. 1.5)
+  warmth: number;     // default 0 (-0.4 .. +0.4)
+}

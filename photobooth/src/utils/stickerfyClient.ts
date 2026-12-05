@@ -165,3 +165,102 @@ export async function stickerfyFromImageDataUrl(imageBase64: string): Promise<St
     imageDataUrl: transparentPng,
   };
 }
+
+export interface VoiceStudioRequest {
+  audioBase64?: string;
+  commandText?: string;
+  currentFilter?: string;
+  currentFrame?: string;
+  currentBrightness?: number;
+  speakReply?: boolean;
+}
+
+export interface VoiceStudioResult {
+  transcript?: string;
+  brightnessDelta?: number;
+  contrastDelta?: number;
+  warmthDelta?: number;
+  filterId?: string | null;
+  frameId?: string | null;
+  stickerPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center' | null;
+  takePhoto?: boolean;
+  clearStickers?: boolean;
+  resetAdjustments?: boolean;
+  agentReply?: string;
+  replyAudioDataUrl?: string | null;
+  generatedSticker?: StickerDefinition | null;
+  model?: string;
+}
+
+export async function runVoiceStudioCommand(req: VoiceStudioRequest): Promise<VoiceStudioResult> {
+  const res = await fetch('/api/voice-studio', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Voice studio command failed');
+  }
+
+  let generatedSticker: StickerDefinition | null = null;
+  if (data.stickerImageDataUrl) {
+    const transparentPng = await cutoutStickerToPng(data.stickerImageDataUrl, 280);
+    generatedSticker = {
+      id: `voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: (data.stickerLabel || 'Voice Sticker').trim(),
+      category: 'custom',
+      imageDataUrl: transparentPng,
+    };
+  }
+
+  return {
+    transcript: data.transcript,
+    brightnessDelta: Number(data.brightnessDelta || 0),
+    contrastDelta: Number(data.contrastDelta || 0),
+    warmthDelta: Number(data.warmthDelta || 0),
+    filterId: data.filterId || null,
+    frameId: data.frameId || null,
+    stickerPosition: data.stickerPosition || null,
+    takePhoto: Boolean(data.takePhoto),
+    clearStickers: Boolean(data.clearStickers),
+    resetAdjustments: Boolean(data.resetAdjustments),
+    agentReply: data.agentReply,
+    replyAudioDataUrl: data.replyAudioDataUrl || null,
+    generatedSticker,
+    model: data.model,
+  };
+}
+
+/** Records a short browser microphone snippet as a base64 audio Data URL for Gemini Audio. */
+export async function recordMicClip(durationMs = 3000): Promise<string> {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    throw new Error('Microphone recording unsupported in this browser');
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const chunks: BlobPart[] = [];
+  const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+  const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+  return new Promise<string>((resolve, reject) => {
+    rec.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
+    };
+    rec.onerror = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      reject(new Error('Mic capture failed'));
+    };
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Audio encoding failed'));
+      reader.readAsDataURL(blob);
+    };
+    rec.start();
+    setTimeout(() => {
+      if (rec.state !== 'inactive') rec.stop();
+    }, durationMs);
+  });
+}

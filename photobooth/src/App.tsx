@@ -6,6 +6,7 @@ import { FILTER_PRESETS } from './data/filters';
 import { FRAME_THEMES } from './data/frames';
 import { LAYOUT_LIST, STRIP_LAYOUTS } from './data/layouts';
 import {
+  CameraAdjustments,
   CapturedShot,
   FilterPreset,
   FrameTheme,
@@ -13,6 +14,11 @@ import {
   StickerDefinition,
   StripLayoutId,
 } from './types/photobooth';
+import {
+  runVoiceStudioCommand,
+  VoiceStudioRequest,
+  VoiceStudioResult,
+} from './utils/stickerfyClient';
 
 export function App() {
   const [stage, setStage] = useState<'booth' | 'studio'>('booth');
@@ -33,28 +39,92 @@ export function App() {
   const [showDateStamp, setShowDateStamp] = useState<boolean>(true);
   const [showSgTimestamp, setShowSgTimestamp] = useState<boolean>(true);
   const [lens05xVignette, setLens05xVignette] = useState<boolean>(true);
+  const [adjustments, setAdjustments] = useState<CameraAdjustments>({
+    brightness: 1,
+    contrast: 1,
+    warmth: 0,
+  });
 
-  const handleAddScannedSticker = (sticker: StickerDefinition) => {
+  const handleAddScannedSticker = (
+    sticker: StickerDefinition,
+    position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center' | null
+  ) => {
     setCustomStickers((prev) => [sticker, ...prev]);
-    const idx = placedStickers.length % 4;
-    const cornerSpots = [
-      { x: 0.16, y: 0.17, rot: -10 },
-      { x: 0.84, y: 0.34, rot: 11 },
-      { x: 0.17, y: 0.62, rot: -8 },
-      { x: 0.83, y: 0.80, rot: 9 },
+    const spotMap = {
+      'top-left': { x: 0.16, y: 0.17, rot: -10 },
+      'top-right': { x: 0.84, y: 0.22, rot: 11 },
+      'bottom-left': { x: 0.17, y: 0.72, rot: -8 },
+      'bottom-right': { x: 0.83, y: 0.8, rot: 9 },
+      center: { x: 0.5, y: 0.48, rot: 0 },
+    };
+    const fallbackSpots = [
+      spotMap['top-left'],
+      spotMap['top-right'],
+      spotMap['bottom-left'],
+      spotMap['bottom-right'],
     ];
-    const spot = cornerSpots[idx];
+    const spot = position && spotMap[position] ? spotMap[position] : fallbackSpots[placedStickers.length % 4];
     setPlacedStickers((prev) => [
       ...prev,
       {
-        instanceId: `scan-inst-${Date.now()}`,
+        instanceId: `scan-inst-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         stickerId: sticker.id,
         x: spot.x,
         y: spot.y,
-        scale: 1.05,
+        scale: 1.08,
         rotation: spot.rot,
       },
     ]);
+  };
+
+  const handleResetAdjustments = () => {
+    setAdjustments({ brightness: 1, contrast: 1, warmth: 0 });
+  };
+
+  const handleVoiceStudioExecute = async (
+    req: Omit<VoiceStudioRequest, 'currentFilter' | 'currentFrame' | 'currentBrightness'>
+  ): Promise<VoiceStudioResult> => {
+    const result = await runVoiceStudioCommand({
+      ...req,
+      currentFilter: selectedFilter.id,
+      currentFrame: selectedFrame.id,
+      currentBrightness: adjustments.brightness,
+    });
+
+    if (result.resetAdjustments) {
+      setAdjustments({ brightness: 1, contrast: 1, warmth: 0 });
+    } else if (
+      result.brightnessDelta ||
+      result.contrastDelta ||
+      result.warmthDelta
+    ) {
+      setAdjustments((prev) => ({
+        brightness: Math.max(0.45, Math.min(1.85, prev.brightness + (result.brightnessDelta || 0))),
+        contrast: Math.max(0.65, Math.min(1.65, prev.contrast + (result.contrastDelta || 0))),
+        warmth: Math.max(-0.45, Math.min(0.45, prev.warmth + (result.warmthDelta || 0))),
+      }));
+    }
+
+    if (result.filterId) {
+      const nextFilter = FILTER_PRESETS.find((f) => f.id === result.filterId);
+      if (nextFilter) setSelectedFilter(nextFilter);
+    }
+    if (result.frameId) {
+      const nextFrame = FRAME_THEMES.find((f) => f.id === result.frameId);
+      if (nextFrame) setSelectedFrame(nextFrame);
+    }
+    if (result.clearStickers) {
+      setCustomStickers([]);
+      setPlacedStickers([]);
+    }
+    if (result.generatedSticker) {
+      handleAddScannedSticker(result.generatedSticker, result.stickerPosition);
+    }
+    if (result.replyAudioDataUrl) {
+      new Audio(result.replyAudioDataUrl).play().catch(() => {});
+    }
+
+    return result;
   };
 
   const layout = STRIP_LAYOUTS[layoutId];
@@ -164,6 +234,8 @@ export function App() {
             layout={layout}
             selectedFilter={selectedFilter}
             onSelectFilter={setSelectedFilter}
+            adjustments={adjustments}
+            onResetAdjustments={handleResetAdjustments}
             shots={shots}
             onUpdateShots={setShots}
             showDateStamp={showDateStamp}
@@ -172,6 +244,7 @@ export function App() {
             onToggleLens05x={() => setLens05xVignette((v) => !v)}
             customStickers={customStickers}
             onAddScannedSticker={handleAddScannedSticker}
+            onVoiceStudioCommand={handleVoiceStudioExecute}
             onProceedToStudio={() => setStage('studio')}
           />
         ) : (
@@ -182,9 +255,12 @@ export function App() {
             onSelectFrame={setSelectedFrame}
             selectedFilter={selectedFilter}
             onSelectFilter={setSelectedFilter}
+            adjustments={adjustments}
+            onResetAdjustments={handleResetAdjustments}
             placedStickers={placedStickers}
             customStickers={customStickers}
             onUpdateStickers={setPlacedStickers}
+            onVoiceStudioCommand={handleVoiceStudioExecute}
             caption={caption}
             onChangeCaption={setCaption}
             showDateStamp={showDateStamp}

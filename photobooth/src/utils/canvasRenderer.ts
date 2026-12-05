@@ -1,6 +1,7 @@
 import { getSlotRect } from '../data/layouts';
 import { getStickerImageUrl, STICKERS } from '../data/stickers';
 import {
+  CameraAdjustments,
   CapturedShot,
   FilterPreset,
   FrameTheme,
@@ -8,6 +9,30 @@ import {
   StickerDefinition,
   StripLayoutSpec,
 } from '../types/photobooth';
+
+export function buildEffectiveCssFilter(
+  filter: FilterPreset,
+  adjustments?: CameraAdjustments
+): string {
+  const parts: string[] = [];
+  if (filter.cssFilter && filter.cssFilter !== 'none') {
+    parts.push(filter.cssFilter);
+  }
+  if (adjustments) {
+    if (Math.abs(adjustments.brightness - 1) > 0.01) {
+      parts.push(`brightness(${adjustments.brightness.toFixed(2)})`);
+    }
+    if (Math.abs(adjustments.contrast - 1) > 0.01) {
+      parts.push(`contrast(${adjustments.contrast.toFixed(2)})`);
+    }
+    if (adjustments.warmth > 0.02) {
+      parts.push(`sepia(${Math.min(0.5, adjustments.warmth).toFixed(2)}) saturate(${(1 + adjustments.warmth * 0.4).toFixed(2)})`);
+    } else if (adjustments.warmth < -0.02) {
+      parts.push(`hue-rotate(${Math.round(adjustments.warmth * 35)}deg)`);
+    }
+  }
+  return parts.length > 0 ? parts.join(' ') : 'none';
+}
 
 const imageCache = new Map<string, HTMLImageElement>();
 
@@ -83,16 +108,17 @@ export function renderFilteredPhotoToSlot(
   filter: FilterPreset,
   showDateStamp: boolean,
   lens05xVignette: boolean,
-  radius = 12
+  radius = 12,
+  adjustments?: CameraAdjustments
 ) {
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, radius);
   ctx.clip();
 
-  // Base filtered photo
+  // Base filtered photo (combines SG film preset + real-time voice adjustments)
   ctx.save();
-  ctx.filter = filter.cssFilter || 'none';
+  ctx.filter = buildEffectiveCssFilter(filter, adjustments);
   drawImageCover(ctx, img, x, y, w, h);
   ctx.restore();
 
@@ -516,6 +542,7 @@ export interface RenderStripOptions {
   showDateStamp: boolean;
   showSgTimestamp: boolean;
   lens05xVignette: boolean;
+  adjustments?: CameraAdjustments;
   /** Optional burst frame index (0..3) when rendering animated Live Strip GIF */
   burstIndex?: number;
 }
@@ -535,6 +562,7 @@ export async function renderStripToCanvas(
     showDateStamp,
     showSgTimestamp,
     lens05xVignette,
+    adjustments,
     burstIndex,
   } = opts;
 
@@ -579,7 +607,8 @@ export async function renderStripToCanvas(
           filter,
           showDateStamp,
           lens05xVignette,
-          12
+          12,
+          adjustments
         );
       } catch {
         // Fallback placeholder if image still loading
