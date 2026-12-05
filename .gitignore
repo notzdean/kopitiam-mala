@@ -1,5 +1,5 @@
 node_modules
 dist
-public
+public/photobooth
 .DS_Store
 *.local

@@ -460,6 +460,7 @@ export class KopitiamSceneRenderer {
 
   private counterShake = 0;
   private bowlBounce = 0;
+  private ghibliBg: HTMLImageElement;
 
   private tableCoords = [
     { id: 0, x: 75, y: 200 },
@@ -477,6 +478,8 @@ export class KopitiamSceneRenderer {
     this.ctx = ctx;
     this.ctx.imageSmoothingEnabled = true;
     this.ctx.imageSmoothingQuality = 'high';
+    this.ghibliBg = new Image();
+    this.ghibliBg.src = '/ghibli-kopitiam-bg.png';
   }
 
   public addPopup(x: number, y: number, text: string, color = '#ffeb3b'): void {
@@ -572,176 +575,65 @@ export class KopitiamSceneRenderer {
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // 1. Studio Ghibli Twilight Sky (Soft Indigo -> Lavender -> Warm Peach Horizon)
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, 178);
-    skyGrad.addColorStop(0, '#1d2440');
-    skyGrad.addColorStop(0.55, '#594a6e');
-    skyGrad.addColorStop(0.85, '#c47b78');
-    skyGrad.addColorStop(1, '#f4b584');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, this.width, 178);
+    // 1. Hand-Painted Studio Ghibli Kopitiam Background (with warm twilight fallback)
+    if (this.ghibliBg.complete && this.ghibliBg.naturalWidth > 0) {
+      ctx.drawImage(this.ghibliBg, 0, 0, this.width, 255);
+      // Gentle warm twilight atmospheric glaze
+      const glaze = ctx.createLinearGradient(0, 0, 0, 255);
+      glaze.addColorStop(0, 'rgba(30, 20, 45, 0.16)');
+      glaze.addColorStop(1, 'rgba(255, 224, 178, 0.08)');
+      ctx.fillStyle = glaze;
+      ctx.fillRect(0, 0, this.width, 255);
+    } else {
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, 178);
+      skyGrad.addColorStop(0, '#1d2440');
+      skyGrad.addColorStop(0.55, '#594a6e');
+      skyGrad.addColorStop(0.85, '#c47b78');
+      skyGrad.addColorStop(1, '#f4b584');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, this.width, 255);
+    }
 
-    // Twinkling stars & soft crescent moon
-    for (let s = 0; s < 14; s++) {
-      const sx = (s * 71 + 25) % 520;
-      const sy = 24 + ((s * 29) % 58);
-      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(this.tick * 0.04 + s));
-      ctx.fillStyle = `rgba(255, 250, 220, ${twinkle.toFixed(2)})`;
+    // Floating warm Ghibli firefly / lantern motes
+    for (let s = 0; s < 16; s++) {
+      const sx = (s * 67 + this.tick * 0.3) % this.width;
+      const sy = 40 + ((s * 31) % 180) + Math.sin(this.tick * 0.05 + s) * 8;
+      const twinkle = 0.25 + 0.55 * Math.abs(Math.sin(this.tick * 0.04 + s));
+      ctx.fillStyle = `rgba(255, 236, 179, ${twinkle.toFixed(2)})`;
       ctx.beginPath();
-      ctx.arc(sx, sy, s % 3 === 0 ? 2 : 1.3, 0, Math.PI * 2);
+      ctx.arc(sx, sy, s % 3 === 0 ? 2.5 : 1.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Drifting Ghibli Watercolor Clouds
-    for (let c = 0; c < 4; c++) {
-      const cx = ((c * 170 + this.tick * 0.25) % 620) - 60;
-      const cy = 54 + (c % 2) * 24;
-      ctx.fillStyle = 'rgba(255, 232, 214, 0.26)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 48, 14, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx - 24, cy + 4, 28, 10, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 26, cy + 5, 32, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Soft HDB / Shophouse Rooftops with warm glowing windows
-    const buildings = [
-      { x: 12, w: 82, h: 88, col: '#3a324d' },
-      { x: 102, w: 92, h: 108, col: '#2f2942' },
-      { x: 204, w: 84, h: 82, col: '#3a324d' },
-      { x: 296, w: 96, h: 102, col: '#2f2942' },
-      { x: 400, w: 86, h: 92, col: '#3a324d' },
-    ];
-    for (const b of buildings) {
-      ctx.fillStyle = b.col;
-      ctx.beginPath();
-      ctx.roundRect(b.x, 168 - b.h, b.w, b.h, [8, 8, 0, 0]);
-      ctx.fill();
-      for (let wy = 168 - b.h + 14; wy < 152; wy += 18) {
-        for (let wx = b.x + 12; wx < b.x + b.w - 14; wx += 18) {
-          const lit = (wx * 7 + wy * 3) % 4 !== 0;
-          ctx.fillStyle = lit ? 'rgba(255, 224, 130, 0.85)' : 'rgba(25, 22, 38, 0.55)';
-          ctx.beginPath();
-          ctx.roundRect(wx, wy, 10, 9, 3);
-          ctx.fill();
-        }
-      }
-    }
-
-    // Lush Tropical Kopitiam Trees & Hanging Vines
-    ctx.fillStyle = '#254437';
-    for (const tx of [20, 150, 270, 440]) {
-      ctx.beginPath();
-      ctx.arc(tx, 162, 26, 0, Math.PI * 2);
-      ctx.arc(tx + 18, 166, 20, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 2. Cozy Wooden Kopitiam Awning, Swaying Paper Lanterns & Hanging Ferns
-    const roofGrad = ctx.createLinearGradient(0, 0, 0, 38);
-    roofGrad.addColorStop(0, '#3e2723');
-    roofGrad.addColorStop(1, '#5d4037');
-    ctx.fillStyle = roofGrad;
-    ctx.fillRect(0, 0, this.width, 34);
-    ctx.fillStyle = '#8d6e63';
-    ctx.fillRect(0, 32, this.width, 5);
-
-    // Swaying Ghibli Paper Lanterns with warm glow halos!
-    for (const lx of [75, 195, 325, 445, 575]) {
+    // Swaying Ghibli Paper Lanterns along top eaves
+    for (const lx of [75, 220, 380, 530]) {
       const sway = Math.sin(this.tick * 0.045 + lx * 0.02) * 3.5;
       ctx.strokeStyle = '#3e2723';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(lx, 34);
-      ctx.lineTo(lx + sway, 48);
+      ctx.moveTo(lx, 0);
+      ctx.lineTo(lx + sway, 30);
       ctx.stroke();
 
-      const halo = ctx.createRadialGradient(lx + sway, 58, 3, lx + sway, 58, 42);
+      const halo = ctx.createRadialGradient(lx + sway, 40, 3, lx + sway, 40, 46);
       halo.addColorStop(0, 'rgba(255, 213, 128, 0.55)');
       halo.addColorStop(1, 'rgba(255, 167, 38, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(lx + sway, 58, 42, 0, Math.PI * 2);
+      ctx.arc(lx + sway, 40, 46, 0, Math.PI * 2);
       ctx.fill();
 
-      const lg = ctx.createRadialGradient(lx + sway - 3, 55, 2, lx + sway, 58, 14);
+      const lg = ctx.createRadialGradient(lx + sway - 3, 37, 2, lx + sway, 40, 14);
       lg.addColorStop(0, '#fff3e0');
       lg.addColorStop(0.55, '#ff8a65');
       lg.addColorStop(1, '#d84315');
       ctx.fillStyle = lg;
       ctx.beginPath();
-      ctx.ellipse(lx + sway, 58, 11, 13, 0, 0, Math.PI * 2);
+      ctx.ellipse(lx + sway, 40, 11, 13, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#3e2723';
-      ctx.fillRect(lx + sway - 5, 45, 10, 3);
-      ctx.fillRect(lx + sway - 5, 69, 10, 3);
     }
 
-    // Warm Terracotta Kopitiam Floor
-    const floorGrad = ctx.createLinearGradient(0, 165, 0, 265);
-    floorGrad.addColorStop(0, '#4e3b38');
-    floorGrad.addColorStop(1, '#312322');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, 165, this.width, 100);
-
-    // 3. Uncle Muthu's Cozy Kopitiam Drink Stall
-    ctx.fillStyle = '#f5ebe0';
-    ctx.beginPath();
-    ctx.roundRect(485, 44, 112, 152, 10);
-    ctx.fill();
-    ctx.fillStyle = '#2e6f40';
-    ctx.beginPath();
-    ctx.roundRect(485, 44, 112, 32, [10, 10, 0, 0]);
-    ctx.fill();
-    ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 13px Inter, sans-serif';
-    ctx.fillText('☕ TEH • KOPI', 498, 65);
-    ctx.fillStyle = '#795548';
-    ctx.fillRect(485, 138, 112, 58);
-
-    // Cute Uncle Muthu with rosy cheeks & smooth Teh Tarik arc
-    const pullCycle = Math.sin(this.tick * 0.12);
-    ctx.fillStyle = '#a4693b';
-    ctx.beginPath();
-    ctx.arc(544, 96, 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f1f5f9';
-    ctx.beginPath();
-    ctx.arc(544, 90, 12, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255, 138, 128, 0.55)';
-    ctx.beginPath();
-    ctx.arc(538, 98, 2.5, 0, Math.PI * 2);
-    ctx.arc(550, 98, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff8e7';
-    ctx.beginPath();
-    ctx.roundRect(530, 108, 28, 26, 8);
-    ctx.fill();
-
-    const streamLen = 14 + (pullCycle + 1) * 10;
-    ctx.strokeStyle = '#d79e5b';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(524, 104);
-    ctx.quadraticCurveTo(519, 104 + streamLen * 0.5, 524, 104 + streamLen);
-    ctx.stroke();
-
-    if (state.selectedDrink !== 'none') {
-      const waveY = 98 + Math.sin(this.tick * 0.22) * 4;
-      ctx.fillStyle = state.selectedDrink === 'teh_peng' ? '#b8763e' : '#dce775';
-      ctx.beginPath();
-      ctx.roundRect(568, waveY, 17, 23, 5);
-      ctx.fill();
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(576, waveY, 6, Math.PI, 0);
-      ctx.stroke();
-    }
-
-    // 4. 4 Cozy Kopitiam Tables
+    // 4. 4 Cozy Kopitiam Tables (overlaying painted hall)
     for (const tc of this.tableCoords) {
       this.drawTable(ctx, tc.x, tc.y, state.tables[tc.id]);
     }
