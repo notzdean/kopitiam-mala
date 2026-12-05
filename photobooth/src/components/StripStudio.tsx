@@ -18,7 +18,9 @@ import {
   Trash2,
   ZoomIn,
   ZoomOut,
+  QrCode,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { FILTER_PRESETS } from '../data/filters';
 import { FRAME_CATEGORIES, FRAME_THEMES } from '../data/frames';
 import { STICKERS, stickerToDataUrl } from '../data/stickers';
@@ -94,6 +96,9 @@ export const StripStudio: React.FC<StripStudioProps> = ({
   const [aiRoastLoading, setAiRoastLoading] = useState(false);
   const [aiRemixUrl, setAiRemixUrl] = useState<string | null>(null);
   const [aiRemixLoading, setAiRemixLoading] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrShareLink, setQrShareLink] = useState<string | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
   const [stickerCategory, setStickerCategory] = useState<'all' | 'makan' | 'icons' | 'singlish'>(
     'all'
   );
@@ -320,6 +325,42 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       flashToast('Remix failed — check Gemini API key');
     } finally {
       setAiRemixLoading(false);
+    }
+  };
+
+  const handleGenerateQrCode = async () => {
+    if (qrLoading) return;
+    setQrLoading(true);
+    try {
+      const exportCanvas = document.createElement('canvas');
+      await renderStripToCanvas(exportCanvas, {
+        layout,
+        frame: selectedFrame,
+        filter: selectedFilter,
+        shots,
+        placedStickers,
+        caption,
+        showDateStamp,
+        showSgTimestamp,
+        lens05xVignette,
+      });
+      const pngBase64 = exportCanvas.toDataURL('image/png');
+      const res = await fetch('/api/share-strip', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: pngBase64 }),
+      });
+      const data = await res.json();
+      if (!data.downloadPath) throw new Error(data.error || 'Share failed');
+      const fullUrl = `${window.location.origin}${data.downloadPath}`;
+      const qrImg = await QRCode.toDataURL(fullUrl, { width: 220, margin: 2 });
+      setQrShareLink(fullUrl);
+      setQrDataUrl(qrImg);
+      flashToast('📱 QR Code ready — scan to save!');
+    } catch {
+      flashToast('QR generation failed');
+    } finally {
+      setQrLoading(false);
     }
   };
 
@@ -987,6 +1028,31 @@ export const StripStudio: React.FC<StripStudioProps> = ({
                   </a>
                 </div>
               )}
+
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <button
+                  type="button"
+                  disabled={qrLoading}
+                  onClick={handleGenerateQrCode}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-xs font-bold text-cyan-200 cursor-pointer disabled:opacity-50"
+                >
+                  <QrCode className="w-4 h-4" />
+                  {qrLoading ? 'Generating QR Code...' : '📱 Get QR Code (Scan to Save on Phone)'}
+                </button>
+                {qrDataUrl && qrShareLink && (
+                  <div className="flex flex-col items-center gap-2 p-3 rounded-xl bg-white text-black">
+                    <img src={qrDataUrl} alt="Scan to download photo strip" className="w-40 h-40" />
+                    <a
+                      href={qrShareLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-mono-code underline text-blue-700 break-all text-center"
+                    >
+                      {qrShareLink}
+                    </a>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

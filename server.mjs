@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, 'dist');
 const PORT = Number(process.env.PORT || 8080);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const sharedStrips = new Map();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -253,6 +254,38 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlPath === '/api/vision-roast') return handleVisionRoast(req, res);
   if (req.method === 'POST' && urlPath === '/api/nano-remix') return handleNanoRemix(req, res);
   if (req.method === 'POST' && urlPath === '/api/kaki-chat') return handleKakiChat(req, res);
+  if (req.method === 'POST' && urlPath === '/api/share-strip') {
+    try {
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const { data: b64 } = stripDataUrlPrefix(payload.imageBase64);
+      if (!b64) return sendJson(res, 400, { error: 'Missing image' });
+      const id = Math.random().toString(36).slice(2, 10);
+      if (sharedStrips.size >= 50) {
+        const oldestKey = sharedStrips.keys().next().value;
+        if (oldestKey) sharedStrips.delete(oldestKey);
+      }
+      sharedStrips.set(id, Buffer.from(b64, 'base64'));
+      return sendJson(res, 200, { id, downloadPath: `/s/${id}` });
+    } catch (err) {
+      return sendJson(res, 500, { error: err.message });
+    }
+  }
+  if (req.method === 'GET' && urlPath.startsWith('/s/')) {
+    const id = urlPath.slice(3).replace(/[^a-z0-9]/gi, '');
+    const buf = sharedStrips.get(id);
+    if (!buf) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Strip expired or not found');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Content-Disposition': 'inline; filename="shiok-cuts-strip.png"',
+      'Cache-Control': 'public, max-age=3600',
+    });
+    res.end(buf);
+    return;
+  }
   if (req.method === 'GET' && urlPath === '/api/health') {
     return sendJson(res, 200, { ok: true, geminiConfigured: Boolean(GEMINI_API_KEY) });
   }
