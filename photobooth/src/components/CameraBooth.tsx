@@ -537,8 +537,8 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
     e.target.value = '';
   };
 
-  const handleLoadDemoPoses = () => {
-    const demo = generateDemoShots(layout.shotCount);
+  const handleLoadDemoPoses = async () => {
+    const demo = await generateDemoShots(layout.shotCount);
     onUpdateShots(demo);
   };
 

@@ -455,8 +455,8 @@ function drawFrameArtwork(
 
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'left';
-      ctx.font = '700 20px "Silkscreen", "Courier New", monospace';
-      ctx.fillText('♥ NEOPRINT_SG.EXE', 38, 57);
+      ctx.font = '800 20px "Syne", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('★ STUDIO NEOPRINT SG', 38, 57);
 
       // Window buttons
       ['_', '□', '×'].forEach((sym, i) => {

@@ -188,10 +188,12 @@ body {
 }
 
 .stat-pill {
-  background: rgba(0, 0, 0, 0.45);
-  border: 2px solid rgba(255, 213, 79, 0.65);
-  padding: 3px 8px;
+  background: rgba(15, 23, 42, 0.52);
+  border: 1px solid rgba(255, 213, 79, 0.55);
+  border-radius: 999px;
+  padding: 4px 10px;
   color: #ffe082;
+  backdrop-filter: blur(4px);
 }
 
 .hud-controls {
@@ -203,23 +205,25 @@ body {
   font-family: var(--font-pixel);
   font-size: 12px;
   font-weight: 600;
-  background: #334155;
+  background: linear-gradient(180deg, #3f4b63 0%, #273244 100%);
   color: #ffffff;
-  border: 1px solid #94a3b8;
-  border-radius: 8px;
-  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.3);
-  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  padding: 6px 13px;
   cursor: pointer;
-  transition: transform 0.08s, filter 0.12s;
+  transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pixel-btn:hover:not(:disabled) {
   filter: brightness(1.12);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
 }
 
 .pixel-btn:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #151c20;
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .pixel-btn:disabled {
@@ -228,28 +232,28 @@ body {
 }
 
 .pixel-btn.primary {
-  background: #e65100;
-  border-color: #ffd54f;
-  box-shadow: 0 3px 0 #6d2600;
+  background: linear-gradient(135deg, #f97316, #dc2626);
+  border-color: rgba(253, 224, 71, 0.7);
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.38);
 }
 
 .pixel-btn.success {
-  background: #2e7d32;
-  border-color: #a5d6a7;
-  box-shadow: 0 3px 0 #123815;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  border-color: rgba(134, 239, 172, 0.6);
+  box-shadow: 0 4px 14px rgba(22, 163, 74, 0.35);
 }
 
 .pixel-btn.danger {
-  background: #c62828;
-  border-color: #ffcdd2;
-  box-shadow: 0 3px 0 #5f0f0f;
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  border-color: rgba(254, 202, 202, 0.65);
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.38);
 }
 
 .pixel-btn.gold {
-  background: #f9a825;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
   color: #1c1204;
-  border-color: #fff9c4;
-  box-shadow: 0 3px 0 #7a4f06;
+  border-color: #fef9c3;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.36);
   font-weight: 700;
 }
 

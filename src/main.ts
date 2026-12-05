@@ -1661,7 +1661,10 @@ class KopitiamMalaGame {
           ? `<span style="font-size:11px;color:#cbd5e1;">🏆 SG Plushies Won: Grab Merlion, Otter, Chili Crab & Kopi!</span>`
           : `<span style="font-size:11px;color:#fde047;font-weight:700;">🏆 Won (${this.wonPlushies.length}):</span>` +
             this.wonPlushies
-              .map((p) => `<span class="stat-pill">${p.emoji} ${p.name}</span>`)
+              .map(
+                (p) =>
+                  `<span class="stat-pill" style="display:inline-flex;align-items:center;gap:5px;"><img src="/art/plushies/${p.id}.webp" alt="${p.name}" style="width:20px;height:20px;object-fit:contain;" /> ${p.name}</span>`
+              )
               .join('');
     }
   }

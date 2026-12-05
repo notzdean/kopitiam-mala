@@ -173,7 +173,7 @@ async function handleNanoRemix(req, res) {
     };
     const prompt = stylePrompts[payload.style] || stylePrompts.neon_bugis;
 
-    const data = await callGemini('gemini-3.1-flash-image', {
+    const data = await callGemini('gemini-3-pro-image', {
       contents: [
         {
           parts: [{ inlineData: { mimeType, data: b64 } }, { text: prompt }],

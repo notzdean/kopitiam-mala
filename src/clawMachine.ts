@@ -52,6 +52,8 @@ export class PasarMalamClawGame {
   private plushies: CabinetPlushie[] = [];
   private sparkles: Sparkle[] = [];
   private tick = 0;
+  private nightMarketBg: HTMLImageElement;
+  private plushieImages: Record<string, HTMLImageElement> = {};
 
   private onWin: (plushie: PlushieDef) => void;
   private onSpendPlay: () => boolean;
@@ -74,6 +76,14 @@ export class PasarMalamClawGame {
     this.onWin = callbacks.onWin;
     this.onSpendPlay = callbacks.onSpendPlay;
     this.onStatus = callbacks.onStatus;
+
+    this.nightMarketBg = new Image();
+    this.nightMarketBg.src = '/art/claw/pasar-malam-bg.webp';
+    for (const def of SG_PLUSHIES) {
+      const img = new Image();
+      img.src = `/art/plushies/${def.id}.webp`;
+      this.plushieImages[def.id] = img;
+    }
 
     this.refillPlushies();
   }
@@ -198,13 +208,19 @@ export class PasarMalamClawGame {
     }
 
     // --- DRAW PASAR MALAM CABINET ---
-    // Night Market Ghibli Backdrop
-    const bg = ctx.createLinearGradient(0, 0, 0, this.height);
-    bg.addColorStop(0, '#1e1b4b');
-    bg.addColorStop(0.55, '#3b1d36');
-    bg.addColorStop(1, '#1a121b');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, this.width, this.height);
+    // Pro-Model Painted Pasar Malam Backdrop
+    if (this.nightMarketBg.complete && this.nightMarketBg.naturalWidth > 0) {
+      ctx.drawImage(this.nightMarketBg, 0, 0, this.width, this.height);
+      ctx.fillStyle = 'rgba(15, 10, 26, 0.32)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else {
+      const bg = ctx.createLinearGradient(0, 0, 0, this.height);
+      bg.addColorStop(0, '#1e1b4b');
+      bg.addColorStop(0.55, '#3b1d36');
+      bg.addColorStop(1, '#1a121b');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
 
     // Swaying Fairy Lights / Lanterns
     for (let i = 0; i < 11; i++) {
@@ -223,8 +239,8 @@ export class PasarMalamClawGame {
       ctx.fill();
     }
 
-    // Cabinet Outer Frame
-    ctx.fillStyle = '#991b1b';
+    // Cabinet Outer Glass & Brass Frame
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.9)';
     ctx.beginPath();
     ctx.roundRect(24, 42, 752, 344, 18);
     ctx.fill();
@@ -232,14 +248,22 @@ export class PasarMalamClawGame {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Inner Glass Display
-    const innerGrad = ctx.createLinearGradient(0, 62, 0, 365);
-    innerGrad.addColorStop(0, '#132a2e');
-    innerGrad.addColorStop(1, '#0c181b');
-    ctx.fillStyle = innerGrad;
+    // Inner Glass Display (Translucent dark glass over bokeh backdrop!)
+    ctx.save();
     ctx.beginPath();
     ctx.roundRect(44, 62, 712, 304, 12);
-    ctx.fill();
+    ctx.clip();
+    if (this.nightMarketBg.complete && this.nightMarketBg.naturalWidth > 0) {
+      ctx.globalAlpha = 0.38;
+      ctx.drawImage(this.nightMarketBg, 44, 62, 712, 304);
+      ctx.globalAlpha = 1;
+    }
+    const innerGrad = ctx.createLinearGradient(0, 62, 0, 365);
+    innerGrad.addColorStop(0, 'rgba(19, 42, 46, 0.68)');
+    innerGrad.addColorStop(1, 'rgba(12, 24, 27, 0.85)');
+    ctx.fillStyle = innerGrad;
+    ctx.fillRect(44, 62, 712, 304);
+    ctx.restore();
 
     // Prize Drop Chute (Left side x=54..150)
     ctx.fillStyle = '#334155';
@@ -350,27 +374,35 @@ export class PasarMalamClawGame {
     rot: number,
     def: PlushieDef
   ): void {
+    const img = this.plushieImages[def.id];
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rot);
 
-    // Soft Plushie Body
-    const g = ctx.createRadialGradient(-6, -8, 4, 0, 0, 26);
-    g.addColorStop(0, def.color);
-    g.addColorStop(1, def.accent);
-    ctx.fillStyle = g;
+    // Subtle soft velvet floor shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.beginPath();
-    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.ellipse(0, 26, 22, 7, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
 
-    // Cute Kawaii Emoji & Blush
-    ctx.font = '24px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(def.emoji, 0, 1);
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+      ctx.drawImage(img, -30, -30, 60, 60);
+    } else {
+      const g = ctx.createRadialGradient(-6, -8, 4, 0, 0, 26);
+      g.addColorStop(0, def.color);
+      g.addColorStop(1, def.accent);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '24px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.emoji, 0, 1);
+    }
 
     ctx.restore();
   }

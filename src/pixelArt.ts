@@ -62,10 +62,14 @@ export function getIngredientImage(id: string): HTMLImageElement | null {
     imgElementCache[id] = img;
   }
   const cached = imgElementCache[id];
-  return cached.complete ? cached : null;
+  return cached.complete && cached.naturalWidth > 0 ? cached : null;
 }
 
 export function getIngredientSpriteUrl(id: string): string {
+  return `/art/ingredients/${id}.webp`;
+}
+
+export function _legacyCanvasIngredientFallback(id: string): string {
   if (iconCache[id]) return iconCache[id];
   const [c, ctx] = createHDCanvas(96, 96);
 
@@ -633,6 +637,8 @@ export class KopitiamSceneRenderer {
   private bowlBounce = 0;
   private happyBurstTimer = 0;
   private ghibliBg: HTMLImageElement;
+  private locationBgs: Record<string, HTMLImageElement> = {};
+  private customerImgs: Record<string, HTMLImageElement> = {};
 
   private tableCoords = [
     { id: 0, x: 65, y: 204 },
@@ -652,6 +658,16 @@ export class KopitiamSceneRenderer {
     this.ctx.imageSmoothingQuality = 'high';
     this.ghibliBg = new Image();
     this.ghibliBg.src = '/ghibli-kopitiam-bg.png';
+    for (const loc of ['bedok', 'chinatown', 'laupasat']) {
+      const img = new Image();
+      img.src = `/art/locations/${loc}.webp`;
+      this.locationBgs[loc] = img;
+    }
+    for (const arch of ['nsf', 'auntie', 'cbd_ol', 'supper_kaki', 'gym_bro', 'food_critic']) {
+      const img = new Image();
+      img.src = `/art/customers/${arch}.webp`;
+      this.customerImgs[arch] = img;
+    }
   }
 
   public addPopup(x: number, y: number, text: string, color = '#ffeb3b'): void {
@@ -762,9 +778,12 @@ export class KopitiamSceneRenderer {
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    // 1. Hand-Painted Studio Ghibli Kopitiam Background (with warm twilight fallback)
-    if (this.ghibliBg.complete && this.ghibliBg.naturalWidth > 0) {
-      ctx.drawImage(this.ghibliBg, 0, 0, this.width, 255);
+    // 1. Pro-Model Location Background (with warm twilight fallback)
+    const activeLocBg = this.locationBgs[state.location.id];
+    const bgToDraw =
+      activeLocBg && activeLocBg.complete && activeLocBg.naturalWidth > 0 ? activeLocBg : this.ghibliBg;
+    if (bgToDraw.complete && bgToDraw.naturalWidth > 0) {
+      ctx.drawImage(bgToDraw, 0, 0, this.width, 255);
       // Gentle warm twilight atmospheric glaze
       const glaze = ctx.createLinearGradient(0, 0, 0, 255);
       glaze.addColorStop(0, 'rgba(30, 20, 45, 0.16)');
@@ -1319,19 +1338,22 @@ export class KopitiamSceneRenderer {
     const ap: CustomerAppearance = order.appearance;
     const patRatio = order.patience / order.maxPatience;
     const bob = Math.sin(this.tick * (patRatio < 0.35 ? 0.25 : 0.1)) * 3;
-    const blink = this.tick % 84 < 4;
 
     ctx.save();
     ctx.translate(0, bob);
-    ctx.shadowColor = 'rgba(20, 12, 10, 0.35)';
-    ctx.shadowBlur = 12;
+    ctx.shadowColor = 'rgba(20, 12, 10, 0.42)';
+    ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 4;
 
-    // Shoulders & Torso
-    ctx.fillStyle = ap.shirt;
-    ctx.beginPath();
-    ctx.roundRect(x - 28, y + 48, 86, 84, 24);
-    ctx.fill();
+    const custImg = this.customerImgs[order.archetype];
+    if (custImg && custImg.complete && custImg.naturalWidth > 0) {
+      ctx.drawImage(custImg, x - 48, y - 10, 126, 126);
+    } else {
+      // Shoulders & Torso fallback
+      ctx.fillStyle = ap.shirt;
+      ctx.beginPath();
+      ctx.roundRect(x - 28, y + 48, 86, 84, 24);
+      ctx.fill();
 
     if (ap.accessory === 'lanyard') {
       ctx.strokeStyle = ap.accent;
@@ -1391,48 +1413,7 @@ export class KopitiamSceneRenderer {
       ctx.arc(x + 15, y + 10, 26, Math.PI * 1.05, -0.05);
       ctx.fill();
     }
-
-    // Cute Ghibli Anime Eyes with Sparkling Catchlights!
-    if (!blink) {
-      for (const ex of [x + 4, x + 26]) {
-        ctx.fillStyle = '#1f2937';
-        ctx.beginPath();
-        ctx.ellipse(ex, y + 18, 4.2, 5.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(ex - 1.3, y + 16, 1.8, 0, Math.PI * 2);
-        ctx.arc(ex + 1.5, y + 20, 1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = '#374151';
-      ctx.beginPath();
-      ctx.arc(x + 4, y + 19, 4, Math.PI, 0);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(x + 26, y + 19, 4, Math.PI, 0);
-      ctx.stroke();
     }
-
-    // Rosy Ghibli Cheek Blush
-    ctx.fillStyle = 'rgba(255, 138, 128, 0.5)';
-    ctx.beginPath();
-    ctx.ellipse(x - 2, y + 24, 5, 3, 0, 0, Math.PI * 2);
-    ctx.ellipse(x + 32, y + 24, 5, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Mouth
-    ctx.strokeStyle = trickCaught || patRatio < 0.35 ? '#b91c1c' : '#7c2d12';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    if (trickCaught || patRatio < 0.35) {
-      ctx.arc(x + 15, y + 36, 7, Math.PI * 1.15, -0.15);
-    } else {
-      ctx.arc(x + 15, y + 29, 7, 0.2, Math.PI - 0.2);
-    }
-    ctx.stroke();
 
     // Distracted Phone vs Eagle-Eye Indicator
     if (order.eagleEye < 0.4) {
