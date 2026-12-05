@@ -440,6 +440,177 @@ export function getIngredientSpriteUrl(id: string): string {
       ctx.fillRect(49, 41, 10, 10);
       break;
     }
+
+    case 'broccoli': {
+      ctx.fillStyle = '#8bc34a';
+      ctx.beginPath();
+      ctx.roundRect(41, 48, 14, 30, 5);
+      ctx.fill();
+      for (const [bx, by, br] of [
+        [34, 40, 16],
+        [58, 38, 17],
+        [48, 28, 18],
+      ]) {
+        const bg = ctx.createRadialGradient(bx - 4, by - 4, 3, bx, by, br);
+        bg.addColorStop(0, '#66bb6a');
+        bg.addColorStop(1, '#1b5e20');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'black_fungus': {
+      for (const [fx, fy, r] of [
+        [40, 52, -0.3],
+        [56, 44, 0.25],
+      ]) {
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.rotate(r);
+        const fg = ctx.createRadialGradient(-4, -4, 2, 0, 0, 22);
+        fg.addColorStop(0, '#5d4037');
+        fg.addColorStop(0.7, '#271c19');
+        fg.addColorStop(1, '#120d0c');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 22, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-4, -4, 10, Math.PI, Math.PI * 1.8);
+        ctx.stroke();
+        ctx.restore();
+      }
+      break;
+    }
+
+    case 'tang_hoon': {
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const y = 28 + i * 13;
+        ctx.beginPath();
+        ctx.moveTo(20, y);
+        ctx.bezierCurveTo(36, y - 10, 60, y + 10, 76, y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const y = 26 + i * 13;
+        ctx.beginPath();
+        ctx.moveTo(22, y);
+        ctx.bezierCurveTo(36, y - 10, 60, y + 10, 74, y);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'sweet_corn': {
+      const cg = ctx.createLinearGradient(24, 24, 72, 72);
+      cg.addColorStop(0, '#fef08a');
+      cg.addColorStop(0.5, '#facc15');
+      cg.addColorStop(1, '#ca8a04');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.roundRect(24, 26, 48, 44, 14);
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = '#fde047';
+      for (let r = 34; r <= 62; r += 10) {
+        for (let col = 32; col <= 64; col += 10) {
+          ctx.beginPath();
+          ctx.arc(col, r, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'beef_slice': {
+      for (let i = 0; i < 2; i++) {
+        ctx.save();
+        ctx.translate(44 + i * 10, 48 - i * 4);
+        ctx.rotate(-0.2 + i * 0.45);
+        const bg = ctx.createLinearGradient(-24, -14, 24, 14);
+        bg.addColorStop(0, '#ef4444');
+        bg.addColorStop(1, '#7f1d1d');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.roundRect(-24, -13, 48, 26, 10);
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = '#fee2e2';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-18, -4);
+        ctx.quadraticCurveTo(0, 6, 18, -4);
+        ctx.stroke();
+        ctx.restore();
+      }
+      break;
+    }
+
+    case 'quail_egg': {
+      for (const [qx, qy] of [
+        [36, 52],
+        [58, 44],
+      ]) {
+        const eg = ctx.createRadialGradient(qx - 5, qy - 6, 3, qx, qy, 20);
+        eg.addColorStop(0, '#ffffff');
+        eg.addColorStop(0.8, '#fef3c7');
+        eg.addColorStop(1, '#d6d3d1');
+        ctx.fillStyle = eg;
+        ctx.beginPath();
+        ctx.ellipse(qx, qy, 16, 20, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'squid_ring': {
+      for (const [sx, sy] of [
+        [40, 52],
+        [56, 42],
+      ]) {
+        const sg = ctx.createRadialGradient(sx - 4, sy - 4, 4, sx, sy, 20);
+        sg.addColorStop(0, '#fff7ed');
+        sg.addColorStop(1, '#fdba74');
+        ctx.strokeStyle = sg;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'crabstick': {
+      for (const [cx, cy, r] of [
+        [42, 54, -0.2],
+        [54, 40, 0.2],
+      ]) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(r);
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.roundRect(-26, -10, 52, 20, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.roundRect(-26, -10, 52, 7, [6, 6, 0, 0]);
+        ctx.fill();
+        ctx.restore();
+      }
+      break;
+    }
   }
 
   ctx.restore();
@@ -934,18 +1105,44 @@ export class KopitiamSceneRenderer {
     ctx.ellipse(cx, cy + 6, 72, 26, 0, 0, Math.PI);
     ctx.fill();
 
-    const sauceColor =
-      base === 'collagen'
-        ? '#fef3c7'
-        : base === 'tomato'
-        ? '#ef4444'
-        : spice === 'dala'
-        ? '#991b1b'
-        : '#c2410c';
-    ctx.fillStyle = sauceColor;
+    const sauceGrad = ctx.createRadialGradient(cx - 12, cy - 6, 4, cx, cy - 2, 68);
+    if (base === 'collagen') {
+      sauceGrad.addColorStop(0, '#fffbeb');
+      sauceGrad.addColorStop(0.7, '#fde68a');
+      sauceGrad.addColorStop(1, '#d97706');
+    } else if (base === 'tomato') {
+      sauceGrad.addColorStop(0, '#fb7185');
+      sauceGrad.addColorStop(0.7, '#e11d48');
+      sauceGrad.addColorStop(1, '#9f1239');
+    } else if (spice === 'dala') {
+      sauceGrad.addColorStop(0, '#ef4444');
+      sauceGrad.addColorStop(0.6, '#991b1b');
+      sauceGrad.addColorStop(1, '#450a0a');
+    } else if (spice === 'zhongla') {
+      sauceGrad.addColorStop(0, '#fb923c');
+      sauceGrad.addColorStop(0.7, '#c2410c');
+      sauceGrad.addColorStop(1, '#7c2d12');
+    } else {
+      sauceGrad.addColorStop(0, '#fcd34d');
+      sauceGrad.addColorStop(0.7, '#ea580c');
+      sauceGrad.addColorStop(1, '#9a3412');
+    }
+    ctx.fillStyle = sauceGrad;
     ctx.beginPath();
     ctx.ellipse(cx, cy - 2, 66, 14, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Realistic simmering oil rings & dried chili / peppercorn specks!
+    const oilColor = base === 'collagen' ? 'rgba(255,255,255,0.5)' : 'rgba(253, 186, 116, 0.55)';
+    for (let o = 0; o < 5; o++) {
+      const ox = cx - 36 + ((o * 19 + Math.floor(this.tick * 0.2)) % 72);
+      const oy = cy - 4 + Math.sin(this.tick * 0.08 + o) * 4;
+      ctx.strokeStyle = oilColor;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ox, oy, 3 + (o % 3), 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   private drawTable(ctx: CanvasRenderingContext2D, x: number, y: number, table: KopitiamTable): void {

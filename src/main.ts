@@ -153,10 +153,10 @@ class KopitiamMalaGame {
         <div class="scene-hint-overlay">
           <span class="scene-badge">Click tables: 🧻 Chope • 🧹 Clear</span>
         </div>
+        <aside class="customer-speech-card" id="order-panel"></aside>
       </section>
 
-      <main class="main-grid">
-        <aside class="order-column" id="order-panel"></aside>
+      <main class="main-grid-full">
         <section class="workbench-column">
           <nav class="station-tabs">
             <button class="station-tab active" data-tab="chiller">🧊 1. CHILLER [1]</button>
@@ -909,27 +909,37 @@ class KopitiamMalaGame {
               .join('')}
           </div>`;
 
+    const baseColorMap: Record<BaseType, string> = {
+      dry:
+        this.basket.selectedSpice === 'dala'
+          ? 'radial-gradient(circle at 50% 58%, #991b1b 0%, #450a0a 56%, #1c2428 57%)'
+          : 'radial-gradient(circle at 50% 58%, #c2410c 0%, #7c2d12 56%, #1c2428 57%)',
+      mala_soup: 'radial-gradient(circle at 50% 58%, #dc2626 0%, #7f1d1d 56%, #1c2428 57%)',
+      tomato: 'radial-gradient(circle at 50% 58%, #f43f5e 0%, #9f1239 56%, #1c2428 57%)',
+      collagen: 'radial-gradient(circle at 50% 58%, #fef3c7 0%, #d97706 56%, #1c2428 57%)',
+    };
+
     container.innerHTML = `
       <div class="pov-chiller-layout">
         <div class="chiller-case">
           <div class="tier-header">
-            <span>🥬 $1.80 • 🥩 $2.80 • 🦐 $3.80 / 100g</span>
-            <span>Drag or Click (+1)</span>
+            <span>🥬 $1.80 • 🥩 $2.80 • 🦐 $3.80 / 100g (18 Items)</span>
+            <span>Drag with Steel Tongs or Click (+1)</span>
           </div>
           <div class="chiller-grid">${cardsHtml}</div>
         </div>
 
         <div class="pov-bowl-zone" id="pov-bowl-zone">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#ffd54f;font-weight:700;">
-            <span>🥣 YOUR BOWL</span>
+            <span>🥣 YOUR BOWL (${BASE_INFO[this.basket.selectedBase].name})</span>
             <span>${totalScoops} item(s)</span>
           </div>
 
-          <div class="pov-bowl-visual ${bounceClass}" id="pov-bowl-visual">
+          <div class="pov-bowl-visual ${bounceClass}" id="pov-bowl-visual" style="background:${baseColorMap[this.basket.selectedBase]};">
             ${bowlContents}
           </div>
 
-          <button class="pixel-btn primary" id="btn-to-scale" style="width:100%;padding:8px;" ${
+          <button class="pixel-btn primary" id="btn-to-scale" style="width:100%;padding:9px;" ${
             basketEntries.length === 0 ? 'disabled' : ''
           }>
             ⚖️ WEIGH BOWL ➔
@@ -963,7 +973,18 @@ class KopitiamMalaGame {
             const ghost = document.createElement('div');
             ghost.className = 'drag-ghost';
             ghost.innerHTML = `
-              <div class="drag-ghost-tongs">🥢</div>
+              <svg class="steel-tongs-svg" viewBox="0 0 64 46" width="54" height="38">
+                <defs>
+                  <linearGradient id="tongSteel" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f8fafc"/>
+                    <stop offset="50%" stop-color="#94a3b8"/>
+                    <stop offset="100%" stop-color="#475569"/>
+                  </linearGradient>
+                </defs>
+                <path d="M58 6 C38 8 24 18 10 26" stroke="url(#tongSteel)" stroke-width="5" stroke-linecap="round" fill="none"/>
+                <path d="M58 6 C42 22 28 32 14 38" stroke="url(#tongSteel)" stroke-width="5" stroke-linecap="round" fill="none"/>
+                <circle cx="57" cy="6" r="3.5" fill="#e2e8f0" stroke="#334155" stroke-width="1.5"/>
+              </svg>
               <img src="${getIngredientSpriteUrl(this.dragIngredientId)}" alt="" />
             `;
             document.body.appendChild(ghost);
