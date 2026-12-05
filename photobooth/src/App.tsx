@@ -46,8 +46,8 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* TOP SINGAPORE GEN-Z MARQUEE TICKER */}
-      <div className="bg-gradient-to-r from-[#ff3b7f] via-[#7c3aed] to-[#00b4d8] text-white py-1.5 overflow-hidden border-b border-white/15">
+      {/* TOP SINGAPORE PERANAKAN MARQUEE TICKER */}
+      <div className="bg-gradient-to-r from-[#9e2a2b] via-[#d97706] to-[#0f766e] text-amber-50 py-1.5 overflow-hidden border-b border-amber-200/25">
         <div className="animate-marquee font-mono-code text-[11px] font-bold tracking-wider uppercase">
           <span className="mx-6">
             🇸🇬 SHIOK!CUTS • ✌️ V-SIGN SNAP • 🗣️ SAY "CHEERS!" • KOPITIAM • VOID DECK • MRT
@@ -78,7 +78,7 @@ export function App() {
 
         {/* Strip Format Switcher */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center bg-[#15151e] border border-white/12 rounded-2xl p-1">
+          <div className="flex items-center bg-[#102124]/90 border border-amber-200/20 rounded-2xl p-1 shadow-lg">
             {LAYOUT_LIST.map((item) => {
               const active = item.id === layoutId;
               return (
@@ -104,7 +104,7 @@ export function App() {
           </div>
 
           {/* Step Switcher */}
-          <div className="flex items-center bg-[#15151e] border border-white/12 rounded-2xl p-1">
+          <div className="flex items-center bg-[#102124]/90 border border-amber-200/20 rounded-2xl p-1 shadow-lg">
             <button
               type="button"
               onClick={() => setStage('booth')}

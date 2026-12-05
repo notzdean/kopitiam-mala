@@ -555,7 +555,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* LEFT / MAIN CAMERA BOOTH STAGE */}
-      <div className="lg:col-span-8 bg-[#15151e]/90 border border-white/12 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl">
+      <div className="lg:col-span-8 bg-[#102124]/88 border border-amber-200/20 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl">
         {/* Top Booth Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
@@ -684,7 +684,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
         </div>
 
         {/* VIEWFINDER */}
-        <div className="relative aspect-4/3 w-full rounded-2xl overflow-hidden bg-[#09090d] border-2 border-white/15 shadow-inner">
+        <div className="relative aspect-4/3 w-full rounded-2xl overflow-hidden bg-[#091214] border-2 border-amber-200/30 shadow-[0_0_30px_rgba(251,191,36,0.12)]">
           <video
             ref={videoRef}
             playsInline
@@ -751,9 +751,9 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
 
           {/* Camera Unavailable / Permission Fallback Overlay */}
           {!cameraReady && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#171723] via-[#12121b] to-[#1f1124]">
-              <div className="w-16 h-16 rounded-2xl bg-[#ff3b7f]/15 border border-[#ff3b7f]/40 flex items-center justify-center mb-4">
-                <Camera className="w-8 h-8 text-[#ff3b7f]" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#13262a] via-[#0e1b1e] to-[#261419]">
+              <div className="w-16 h-16 rounded-2xl bg-amber-400/15 border border-amber-300/40 flex items-center justify-center mb-4">
+                <Camera className="w-8 h-8 text-amber-300" />
               </div>
               <h3 className="font-display text-xl font-extrabold text-white mb-4">
                 📸 Camera Ready?
@@ -905,13 +905,13 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
       </div>
 
       {/* RIGHT: SHOT TRAY & RETAKE DECK */}
-      <div className="lg:col-span-4 bg-[#15151e]/90 border border-white/12 rounded-3xl p-5 shadow-2xl backdrop-blur-xl">
+      <div className="lg:col-span-4 bg-[#102124]/88 border border-amber-200/20 rounded-3xl p-5 shadow-2xl backdrop-blur-xl">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="font-display font-extrabold text-base text-white">
-              Captured Cuts ({filledCount}/{layout.shotCount})
+            <h2 className="font-display font-extrabold text-base text-amber-50">
+              Cuts ({filledCount}/{layout.shotCount})
             </h2>
-            <p className="text-xs text-white/55">Click any cut to retake or upload</p>
+            <p className="text-xs text-amber-100/55">Tap cut to retake</p>
           </div>
           {filledCount > 0 && (
             <button
