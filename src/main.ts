@@ -85,6 +85,10 @@ class KopitiamMalaGame {
     },
   ];
   private chatLoading = false;
+  private custVoiceOn = true;
+  private voiceRecording = false;
+  private cultureLoading = false;
+  private cultureCard: { explanation?: string; slang?: { term: string; meaning: string }[] } | null = null;
   private handControl!: HandGestureController;
 
   private lastFrameTime = performance.now();
@@ -147,6 +151,7 @@ class KopitiamMalaGame {
     document.getElementById('mala-activity')!.style.display = act === 'mala' ? 'block' : 'none';
     document.getElementById('photobooth-activity')!.style.display = act === 'photobooth' ? 'block' : 'none';
     document.getElementById('claw-activity')!.style.display = act === 'claw' ? 'flex' : 'none';
+    sfx.setActivityTrack(act);
     if (act === 'claw') this.updateClawHud();
   }
   private freshBasket(): BasketState {
@@ -172,7 +177,10 @@ class KopitiamMalaGame {
   private buildShell(): void {
     this.root.innerHTML = `
       <nav class="activity-switcher">
-        <span class="activity-brand">🇸🇬 SG GEN-Z HANGOUT</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="activity-brand">🇸🇬 SG GEN-Z HANGOUT</span>
+          <span style="font-size:10px;padding:3px 9px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.4);color:#7dd3fc;font-weight:700;">⚡ Gemini 4 • 🎙️ Audio + Lyria 3</span>
+        </div>
         <div class="activity-tabs">
           <button class="activity-tab active" data-activity="mala">🍜 1. Heng Heng Mala</button>
           <button class="activity-tab" data-activity="photobooth">📸 2. SHIOK!CUTS Photobooth</button>
@@ -193,8 +201,11 @@ class KopitiamMalaGame {
           <div class="stat-pill" id="hud-shift">🍜 0 / 5</div>
         </div>
         <div class="hud-controls">
+          <button class="pixel-btn" id="btn-voice-order" title="Speak your customer's Mala order in Singlish (Gemini Audio)">🎙️ Voice Order</button>
+          <button class="pixel-btn success" id="btn-cust-voice" title="Toggle Gemini 3.8 TTS customer speech">🗣️ Voice: ON</button>
           <button class="pixel-btn" id="btn-hand-mode" title="Control with hand gestures via webcam">🖐️ Hand Mode</button>
-          <button class="pixel-btn" id="btn-bgm">🎵 BGM: OFF</button>
+          <button class="pixel-btn" id="btn-bgm" title="Gemini Lyria 3 Singapore soundtrack">🎵 Lyria BGM</button>
+          <button class="pixel-btn" id="btn-lyria-remix" title="Compose fresh track live with Lyria 3">✨ Remix</button>
           <button class="pixel-btn" id="btn-sfx">🔊 SFX</button>
           <button class="pixel-btn gold" id="btn-shop">🏪 STALL SHOP</button>
         </div>
@@ -308,9 +319,39 @@ class KopitiamMalaGame {
       if (b) b.textContent = active ? '🖐️ Hand Mode ON' : '🖐️ Hand Mode';
     });
 
+    document.getElementById('btn-voice-order')!.addEventListener('click', () => {
+      void this.captureVoiceCommand('order');
+    });
+
+    document.getElementById('btn-cust-voice')!.addEventListener('click', (e) => {
+      this.custVoiceOn = !this.custVoiceOn;
+      if (!this.custVoiceOn) sfx.stopVoice();
+      const el = e.currentTarget as HTMLButtonElement;
+      el.textContent = this.custVoiceOn ? '🗣️ Voice: ON' : '🗣️ Voice: OFF';
+      el.classList.toggle('success', this.custVoiceOn);
+    });
+
     document.getElementById('btn-bgm')!.addEventListener('click', (e) => {
       const playing = sfx.toggleBgm();
-      (e.currentTarget as HTMLButtonElement).textContent = playing ? '🎵 BGM: ON' : '🎵 BGM: OFF';
+      (e.currentTarget as HTMLButtonElement).textContent = playing ? '🎵 Lyria: ON' : '🎵 Lyria BGM';
+      (e.currentTarget as HTMLButtonElement).classList.toggle('success', playing);
+    });
+
+    document.getElementById('btn-lyria-remix')!.addEventListener('click', async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = '🎵 Composing...';
+      const ok = await sfx.remixLyriaTrack(this.activeActivity);
+      btn.disabled = false;
+      btn.textContent = ok ? '✨ Remixed!' : '✨ Remix';
+      const bgmBtn = document.getElementById('btn-bgm');
+      if (ok && bgmBtn) {
+        bgmBtn.textContent = '🎵 Lyria: ON';
+        bgmBtn.classList.add('success');
+      }
+      setTimeout(() => {
+        btn.textContent = '✨ Remix';
+      }, 2500);
     });
 
     document.getElementById('btn-sfx')!.addEventListener('click', (e) => {
@@ -388,6 +429,8 @@ class KopitiamMalaGame {
 
   private spawnNextCustomer(): void {
     this.currentOrder = generateCustomerOrder(this.day, this.upgrades.bib_gourmand);
+    this.cultureCard = null;
+    this.cultureLoading = false;
     this.basket = this.freshBasket();
     this.isWokCooking = false;
     this.wokProgress = 0;
@@ -406,6 +449,9 @@ class KopitiamMalaGame {
     this.updateHud();
     this.renderOrderPanel();
     this.renderStationPanel();
+    if (this.custVoiceOn && this.currentOrder) {
+      void this.speakText(this.currentOrder.dialogue, this.currentOrder.archetype);
+    }
   }
 
   private handleTableClick(tableId: number): void {
@@ -821,6 +867,9 @@ class KopitiamMalaGame {
         this.lastReceipt.reaction = data.reaction;
         const quoteEl = document.getElementById('receipt-reaction-text');
         if (quoteEl) quoteEl.textContent = `"${data.reaction}"`;
+        if (this.custVoiceOn) {
+          void this.speakText(data.reaction, 'supper_kaki');
+        }
       }
     } catch {
       // Offline / dev mode fallback already shown
@@ -928,6 +977,32 @@ class KopitiamMalaGame {
 
       <div class="speech-bubble">"${order.dialogue}"</div>
 
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="pixel-btn" id="btn-hear-cust" style="font-size:11px;padding:4px 9px;">🔊 Hear Customer</button>
+        <button class="pixel-btn" id="btn-decode-culture" style="font-size:11px;padding:4px 9px;" ${
+          this.cultureLoading ? 'disabled' : ''
+        }>${this.cultureLoading ? '⚡ Decoding...' : '⚡ Decode Slang (Gemini 4)'}</button>
+      </div>
+
+      ${
+        this.cultureCard
+          ? `<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:7px 9px;font-size:11px;color:#0f172a;line-height:1.35;">
+              <div style="font-weight:700;color:#1d4ed8;margin-bottom:3px;">🇸🇬 SG Culture Note (Gemini 4)</div>
+              <div>${this.cultureCard.explanation || ''}</div>
+              ${
+                this.cultureCard.slang && this.cultureCard.slang.length > 0
+                  ? `<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">${this.cultureCard.slang
+                      .map(
+                        (s) =>
+                          `<span style="background:#e0f2fe;padding:2px 6px;border-radius:6px;font-size:10px;"><strong>${s.term}:</strong> ${s.meaning}</span>`
+                      )
+                      .join('')}</div>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+
       ${
         order.needsChope && !order.chopeFulfilled
           ? `<button class="pixel-btn danger chope-alert-btn" id="btn-quick-chope">🧻 CHOPE SEAT (+$1.50)</button>`
@@ -948,6 +1023,129 @@ class KopitiamMalaGame {
     const quickChope = document.getElementById('btn-quick-chope');
     if (quickChope) {
       quickChope.addEventListener('click', () => this.chopeAnyTableQuick());
+    }
+    document.getElementById('btn-hear-cust')?.addEventListener('click', () => {
+      if (this.currentOrder) void this.speakText(this.currentOrder.dialogue, this.currentOrder.archetype);
+    });
+    document.getElementById('btn-decode-culture')?.addEventListener('click', () => {
+      void this.decodeOrderCulture();
+    });
+  }
+
+  private async speakText(text: string, archetype = 'supper_kaki'): Promise<void> {
+    if (sfx.muted || !text) return;
+    const voiceName = archetype === 'auntie' || archetype === 'cbd_ol' ? 'Aoede' : 'Puck';
+    try {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voiceName }),
+      });
+      const data = await res.json();
+      if (data?.audioDataUrl) sfx.playVoiceDataUrl(data.audioDataUrl);
+    } catch {
+      // ignore offline TTS error
+    }
+  }
+
+  private async decodeOrderCulture(): Promise<void> {
+    if (!this.currentOrder || this.cultureLoading) return;
+    this.cultureLoading = true;
+    this.renderOrderPanel();
+    try {
+      const dishes = Object.keys(this.currentOrder.wantedIngredients).map((id) => INGREDIENT_MAP[id]?.name || id);
+      const res = await fetch('/api/culture-decode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerTitle: this.currentOrder.title,
+          dialogue: this.currentOrder.dialogue,
+          dishes,
+        }),
+      });
+      const data = await res.json();
+      if (data?.explanation) {
+        this.cultureCard = data;
+      }
+    } catch {
+      this.cultureCard = { explanation: 'Authentic Singapore kopitiam Singlish!' };
+    } finally {
+      this.cultureLoading = false;
+      this.renderOrderPanel();
+    }
+  }
+
+  private async captureVoiceCommand(target: 'order' | 'kaki'): Promise<void> {
+    if (this.voiceRecording || !navigator.mediaDevices?.getUserMedia) return;
+    const orderBtn = document.getElementById('btn-voice-order') as HTMLButtonElement | null;
+    const kakiMicBtn = document.getElementById('btn-kaki-voice') as HTMLButtonElement | null;
+    this.voiceRecording = true;
+    if (orderBtn) orderBtn.textContent = '🔴 Listening 4s...';
+    if (kakiMicBtn) kakiMicBtn.textContent = '🔴 4s';
+
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: BlobPart[] = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.start();
+      await new Promise((r) => setTimeout(r, 4200));
+      await new Promise<void>((resolve) => {
+        rec.onstop = () => resolve();
+        rec.stop();
+      });
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+      const audioBase64 = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.readAsDataURL(blob);
+      });
+
+      if (target === 'order') {
+        if (orderBtn) orderBtn.textContent = '⚡ Parsing Audio...';
+        const res = await fetch('/api/voice-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioBase64 }),
+        });
+        const data = await res.json();
+        if (Array.isArray(data.ingredientIds)) {
+          for (const id of data.ingredientIds) {
+            if (INGREDIENT_MAP[id]) this.addScoop(id, 1);
+          }
+        }
+        if (data.base && BASE_INFO[data.base as BaseType]) this.basket.selectedBase = data.base;
+        if (data.spice && SPICE_INFO[data.spice as SpiceLevel]) this.basket.selectedSpice = data.spice;
+        if (data.drink && DRINK_INFO[data.drink as DrinkType]) this.basket.selectedDrink = data.drink;
+        this.renderOrderPanel();
+        this.renderStationPanel();
+        this.sceneRenderer.addPopup(270, 55, `🎙️ ${data.transcript || 'Voice Order Added!'}`, '#4ade80');
+        if (data.replyAudioDataUrl) sfx.playVoiceDataUrl(data.replyAudioDataUrl);
+      } else {
+        this.chatLoading = true;
+        this.renderKakiChat();
+        const res = await fetch('/api/audio-ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioBase64 }),
+        });
+        const data = await res.json();
+        if (data.transcript) this.chatHistory.push({ role: 'user', text: `🎤 "${data.transcript}"` });
+        this.chatHistory.push({ role: 'model', text: data.reply || 'Shiok lah!' });
+        this.chatLoading = false;
+        this.renderKakiChat();
+        if (data.replyAudioDataUrl) sfx.playVoiceDataUrl(data.replyAudioDataUrl);
+      }
+    } catch {
+      this.sceneRenderer.addPopup(260, 55, '🎤 Allow mic permission for Voice Audio!', '#fca5a5');
+    } finally {
+      stream?.getTracks().forEach((t) => t.stop());
+      this.voiceRecording = false;
+      if (orderBtn) orderBtn.textContent = '🎙️ Voice Order';
+      if (kakiMicBtn) kakiMicBtn.textContent = '🎤';
     }
   }
 
@@ -1582,21 +1780,22 @@ class KopitiamMalaGame {
 
     drawer.innerHTML = `
       <div class="kaki-header">
-        <span>🇸🇬 Supper Kaki (Search + Maps AI)</span>
+        <span>🇸🇬 Supper Kaki (Gemini 4 + Audio)</span>
         <button class="pixel-btn" id="btn-kaki-close" style="padding:2px 8px;">✕</button>
       </div>
       <div class="kaki-messages" id="kaki-messages">
         ${msgsHtml}
-        ${this.chatLoading ? `<div class="kaki-msg model">Thinking & checking Google Maps...</div>` : ''}
+        ${this.chatLoading ? `<div class="kaki-msg model">Gemini 4 checking Google Maps...</div>` : ''}
       </div>
       <div class="kaki-quick">
         <button class="pixel-btn" data-kaki-q="Best late-night Mala near Bedok or Bugis?">🌶️ Best Mala SG</button>
         <button class="pixel-btn" data-kaki-q="Trending Korean photobooths in Singapore?">📸 SG Photobooths</button>
       </div>
       <form class="kaki-form" id="kaki-form">
-        <input type="text" id="kaki-input" placeholder="Ask about SG Mala or spots..." ${
+        <input type="text" id="kaki-input" placeholder="Ask text or press 🎤 Voice..." ${
           this.chatLoading ? 'disabled' : ''
         } />
+        <button class="pixel-btn" id="btn-kaki-voice" type="button" title="Ask Supper Kaki by speaking (Gemini Audio)">🎤</button>
         <button class="pixel-btn primary" type="submit" ${this.chatLoading ? 'disabled' : ''}>Ask</button>
       </form>
     `;
@@ -1607,6 +1806,10 @@ class KopitiamMalaGame {
     document.getElementById('btn-kaki-close')!.addEventListener('click', () => {
       this.chatOpen = false;
       this.renderKakiChat();
+    });
+
+    document.getElementById('btn-kaki-voice')!.addEventListener('click', () => {
+      void this.captureVoiceCommand('kaki');
     });
 
     drawer.querySelectorAll('[data-kaki-q]').forEach((b) => {

@@ -1,11 +1,13 @@
-// Retro 8-Bit Hawker WebAudio SFX & Kopitiam Chiptune Engine
+// Modern Hawker WebAudio SFX + Gemini Lyria 3 & Gemini 3.8 TTS Engine
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   public muted = false;
   public bgmPlaying = false;
-  private bgmTimer: number | null = null;
-  private bgmStep = 0;
+  private bgmAudio: HTMLAudioElement | null = null;
+  private activeVibe: 'mala' | 'photobooth' | 'claw' = 'mala';
+  private customTrackUrls: Record<string, string> = {};
+  private activeVoice: HTMLAudioElement | null = null;
 
   private ensureCtx(): AudioContext | null {
     if (this.muted) return null;
@@ -23,10 +25,10 @@ class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
-    if (this.muted && this.bgmTimer !== null) {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    } else if (!this.muted && this.bgmPlaying) {
+    if (this.muted) {
+      this.stopBgmTrack();
+      this.stopVoice();
+    } else if (this.bgmPlaying) {
       this.startBgmLoop();
     }
     return this.muted;
@@ -35,59 +37,78 @@ class SoundEngine {
   public toggleBgm(): boolean {
     this.bgmPlaying = !this.bgmPlaying;
     if (this.bgmPlaying && !this.muted) {
-      this.ensureCtx();
       this.startBgmLoop();
-    } else if (this.bgmTimer !== null) {
-      window.clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
+    } else {
+      this.stopBgmTrack();
     }
     return this.bgmPlaying;
   }
 
+  public setActivityTrack(vibe: 'mala' | 'photobooth' | 'claw'): void {
+    const prev = this.activeVibe;
+    this.activeVibe = vibe;
+    if (this.bgmPlaying && !this.muted && prev !== vibe) {
+      this.startBgmLoop();
+    }
+  }
+
+  public async remixLyriaTrack(vibe: 'mala' | 'photobooth' | 'claw' = this.activeVibe): Promise<boolean> {
+    try {
+      const res = await fetch('/api/lyria-bgm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vibe }),
+      });
+      const data = await res.json();
+      if (!data?.audioDataUrl) return false;
+      this.customTrackUrls[vibe] = data.audioDataUrl;
+      this.activeVibe = vibe;
+      this.bgmPlaying = true;
+      if (!this.muted) this.startBgmLoop();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public playVoiceDataUrl(dataUrl: string): void {
+    if (this.muted || !dataUrl) return;
+    this.stopVoice();
+    const audio = new Audio(dataUrl);
+    audio.volume = 0.92;
+    this.activeVoice = audio;
+    audio.play().catch(() => {});
+  }
+
+  public stopVoice(): void {
+    if (this.activeVoice) {
+      this.activeVoice.pause();
+      this.activeVoice = null;
+    }
+  }
+
+  private getTrackSrc(): string {
+    if (this.customTrackUrls[this.activeVibe]) return this.customTrackUrls[this.activeVibe];
+    return this.activeVibe === 'mala'
+      ? '/art/audio/kopitiam-chill.mp3'
+      : '/art/audio/pasar-malam-neon.mp3';
+  }
+
   private startBgmLoop(): void {
-    if (this.bgmTimer !== null) window.clearInterval(this.bgmTimer);
-    // Pentatonic upbeat Singapore kopitiam pixel groove (C D E G A)
-    const melody = [
-      523.25, 659.25, 783.99, 659.25, 880.0, 783.99, 659.25, 587.33,
-      523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 392.0,
-    ];
-    const bass = [
-      261.63, 261.63, 196.0, 196.0, 220.0, 220.0, 196.0, 246.94,
-      261.63, 261.63, 293.66, 293.66, 196.0, 220.0, 261.63, 196.0,
-    ];
-    this.bgmTimer = window.setInterval(() => {
-      const ctx = this.ensureCtx();
-      if (!ctx || this.muted || !this.bgmPlaying) return;
-      const idx = this.bgmStep % melody.length;
-      this.bgmStep++;
+    this.stopBgmTrack();
+    const src = this.getTrackSrc();
+    const audio = new Audio(src);
+    audio.loop = true;
+    audio.volume = 0.28;
+    this.bgmAudio = audio;
+    audio.play().catch(() => {});
+  }
 
-      const now = ctx.currentTime;
-      // Lead square soft
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(melody[idx], now);
-      gain.gain.setValueAtTime(0.035, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.2);
-
-      // Bass on even steps
-      if (idx % 2 === 0) {
-        const bOsc = ctx.createOscillator();
-        const bGain = ctx.createGain();
-        bOsc.type = 'square';
-        bOsc.frequency.setValueAtTime(bass[idx] * 0.5, now);
-        bGain.gain.setValueAtTime(0.02, now);
-        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-        bOsc.connect(bGain);
-        bGain.connect(ctx.destination);
-        bOsc.start(now);
-        bOsc.stop(now + 0.3);
-      }
-    }, 230);
+  private stopBgmTrack(): void {
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio = null;
+    }
   }
 
   public playScoop(pitchStep = 0): void {

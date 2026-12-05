@@ -16,6 +16,9 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
@@ -87,6 +90,49 @@ async function callGemini(model, body) {
   return json;
 }
 
+function extractGeminiText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  return parts
+    .filter((p) => p.text && !p.thought)
+    .map((p) => p.text)
+    .join('\n')
+    .trim();
+}
+
+function parseJsonLoose(raw) {
+  const cleaned = (raw || '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const match = /\{[\s\S]*\}/.exec(cleaned);
+  const candidate = (match ? match[0] : cleaned || '{}').replace(/,\s*([}\]])/g, '$1');
+  return JSON.parse(candidate);
+}
+
+async function callGemini4Json(parts, temperature = 0.4) {
+  for (const model of ['gemini-4-hydrogen', 'gemini-4-neon']) {
+    try {
+      const data = await callGemini(model, {
+        contents: [{ parts }],
+        generationConfig: {
+          maxOutputTokens: 2048,
+          temperature,
+          responseMimeType: 'application/json',
+        },
+      });
+      const raw = extractGeminiText(data);
+      if (!raw) continue;
+      const parsed = parseJsonLoose(raw);
+      if (parsed && Object.keys(parsed).length > 0) {
+        return { parsed, model };
+      }
+    } catch {
+      // retry next Gemini 4 tier
+    }
+  }
+  throw new Error('Gemini 4 returned empty JSON');
+}
+
 async function handleGeminiReview(req, res) {
   if (!GEMINI_API_KEY) return sendJson(res, 200, { reaction: null, source: 'fallback' });
   try {
@@ -95,12 +141,12 @@ async function handleGeminiReview(req, res) {
 You just ate the Mala bowl cooked for you. Stars: ${payload.stars}/5. Spice: ${payload.spice}. Wok: ${payload.wokQuality}. Scale trick caught: ${payload.trickCaught ? 'YES' : 'No'}. Notes: ${(payload.notes || []).join('; ')}.
 Reply in 100% authentic, expressive Singlish (use lah, sia, leh, lor, hor, shiok, steady, walao naturally). Max 20 words, 1 punchy sentence, no hashtags.`;
 
-    const data = await callGemini('gemini-3.5-flash-lite', {
+    const data = await callGemini('gemini-4-hydrogen', {
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 70, temperature: 0.9 },
+      generationConfig: { maxOutputTokens: 600, temperature: 0.9 },
     });
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
-    sendJson(res, 200, { reaction: text, source: 'gemini' });
+    const text = extractGeminiText(data) || null;
+    sendJson(res, 200, { reaction: text, source: 'gemini-4' });
   } catch {
     sendJson(res, 200, { reaction: null, source: 'fallback' });
   }
@@ -113,7 +159,7 @@ async function handleTts(req, res) {
     const text = (payload.text || '').trim();
     if (!text) return sendJson(res, 400, { error: 'text required' });
 
-    const data = await callGemini('gemini-2.5-flash-preview-tts', {
+    const data = await callGemini('gemini-3.8-flash-tts', {
       contents: [{ parts: [{ text }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
@@ -126,8 +172,13 @@ async function handleTts(req, res) {
     });
     const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
     if (!part) throw new Error('No audio returned');
-    const wavBuf = wrapPcm16AsWav(Buffer.from(part.inlineData.data, 'base64'), 24000, 1);
-    sendJson(res, 200, { audioDataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}` });
+    const mime = (part.inlineData.mimeType || 'audio/wav').toLowerCase();
+    if (mime.includes('wav') || mime.includes('mpeg') || mime.includes('mp3') || mime.includes('ogg')) {
+      sendJson(res, 200, { audioDataUrl: `data:${mime};base64,${part.inlineData.data}`, model: 'gemini-3.8-flash-tts' });
+    } else {
+      const wavBuf = wrapPcm16AsWav(Buffer.from(part.inlineData.data, 'base64'), 24000, 1);
+      sendJson(res, 200, { audioDataUrl: `data:audio/wav;base64,${wavBuf.toString('base64')}`, model: 'gemini-3.8-flash-tts' });
+    }
   } catch (err) {
     sendJson(res, 500, { error: err.message });
   }
@@ -138,7 +189,7 @@ async function handleVisionRoast(req, res) {
   try {
     const payload = JSON.parse((await readBody(req)) || '{}');
     const { mimeType, data: b64 } = stripDataUrlPrefix(payload.imageBase64);
-    const data = await callGemini('gemini-3.5-flash-lite', {
+    const data = await callGemini('gemini-4-hydrogen', {
       contents: [
         {
           parts: [
@@ -149,10 +200,10 @@ async function handleVisionRoast(req, res) {
           ],
         },
       ],
-      generationConfig: { maxOutputTokens: 90, temperature: 0.9 },
+      generationConfig: { maxOutputTokens: 600, temperature: 0.9 },
     });
-    const roast = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'Confirm main character energy sia!';
-    sendJson(res, 200, { roast });
+    const roast = extractGeminiText(data) || 'Confirm main character energy sia!';
+    sendJson(res, 200, { roast, model: 'gemini-4-hydrogen' });
   } catch (err) {
     sendJson(res, 500, { error: err.message });
   }
@@ -223,7 +274,7 @@ async function handleStickerfy(req, res) {
 
     if (!label || label.length > 28) {
       try {
-        const lblRes = await callGemini('gemini-3.5-flash-lite', {
+        const lblRes = await callGemini('gemini-4-hydrogen', {
           contents: [
             {
               parts: [
@@ -232,9 +283,9 @@ async function handleStickerfy(req, res) {
               ],
             },
           ],
-          generationConfig: { maxOutputTokens: 16, temperature: 0.2 },
+          generationConfig: { maxOutputTokens: 400, temperature: 0.2 },
         });
-        const detected = lblRes?.candidates?.[0]?.content?.parts?.[0]?.text
+        const detected = extractGeminiText(lblRes)
           ?.replace(/["`*#\n\r]/g, ' ')
           .trim();
         if (detected && detected.length <= 28) label = detected;
@@ -280,19 +331,19 @@ async function handleKakiChat(req, res) {
 
     let data;
     try {
-      data = await callGemini('gemini-3.5-flash-lite', {
+      data = await callGemini('gemini-4-hydrogen', {
         ...baseBody,
         tools: [{ googleSearch: {} }, { googleMaps: {} }],
       });
     } catch {
-      data = await callGemini('gemini-3.5-flash-lite', {
+      data = await callGemini('gemini-4-hydrogen', {
         ...baseBody,
         tools: [{ googleSearch: {} }],
       });
     }
 
     const cand = data?.candidates?.[0];
-    const reply = cand?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || 'Shiok lah!';
+    const reply = extractGeminiText(data) || 'Shiok lah!';
     const chunks = cand?.groundingMetadata?.groundingChunks || [];
     const links = chunks
       .map((c) => {
@@ -302,7 +353,142 @@ async function handleKakiChat(req, res) {
       .filter(Boolean)
       .slice(0, 4);
 
-    sendJson(res, 200, { reply, links });
+    sendJson(res, 200, { reply, links, model: 'gemini-4-hydrogen' });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleCultureDecode(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const prompt = `You are a Singaporean cultural curator inside a 3-in-1 Singapore app (Kopitiam Mala, SHIOK!CUTS, Pasar Malam).
+Analyze this customer line and order context:
+Customer: ${payload.customerTitle || 'Hawker Regular'}
+Dialogue: "${payload.dialogue || ''}"
+Order: ${(payload.dishes || []).join(', ')}
+
+Return ONLY raw JSON (no markdown fences) matching:
+{"explanation":"1 warm punchy sentence about the Singapore hawker culture shown here","slang":[{"term":"word","meaning":"concise meaning"}]}`;
+
+    const { parsed, model } = await callGemini4Json([{ text: prompt }], 0.4);
+    sendJson(res, 200, { ...parsed, model });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleVoiceOrder(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const { mimeType, data: b64 } = stripDataUrlPrefix(payload.audioBase64);
+    if (!b64) return sendJson(res, 400, { error: 'Missing audio' });
+
+    const prompt = `Listen carefully to the user's spoken Singapore kopitiam Mala order (could be English or Singlish).
+Valid ingredient IDs: lotus_root, enoki, kangkong, potato, maggi, beancurd, broccoli, black_fungus, tang_hoon, sweet_corn, luncheon, pork_belly, cheese_tofu, tw_sausage, beef_slice, quail_egg, fish_roe_ball, prawn, squid_ring, crabstick.
+Valid bases: dry, mala_soup, tomato, collagen (null if unmentioned).
+Valid spices: bula, xiaola, zhongla, dala (null if unmentioned).
+Valid drinks: teh_peng, limau_peng, none (null if unmentioned).
+Return ONLY raw JSON:
+{"transcript":"exact heard words","ingredientIds":["id1"],"base":null,"spice":null,"drink":null,"uncleReply":"Warm 10-word Singlish confirmation"}`;
+
+    const { parsed, model } = await callGemini4Json(
+      [
+        { inlineData: { mimeType: mimeType || 'audio/webm', data: b64 } },
+        { text: prompt },
+      ],
+      0.2
+    );
+
+    let replyAudioDataUrl = null;
+    if (parsed.uncleReply) {
+      try {
+        const tts = await callGemini('gemini-3.8-flash-tts', {
+          contents: [{ parts: [{ text: parsed.uncleReply }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } },
+          },
+        });
+        const tp = tts?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+        if (tp) {
+          const tm = (tp.inlineData.mimeType || 'audio/wav').toLowerCase();
+          replyAudioDataUrl = `data:${tm};base64,${tp.inlineData.data}`;
+        }
+      } catch {
+        // non-fatal TTS failure
+      }
+    }
+    sendJson(res, 200, { ...parsed, replyAudioDataUrl, model });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleAudioAsk(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const { mimeType, data: b64 } = stripDataUrlPrefix(payload.audioBase64);
+    if (!b64) return sendJson(res, 400, { error: 'Missing audio' });
+
+    const { parsed, model } = await callGemini4Json(
+      [
+        { inlineData: { mimeType: mimeType || 'audio/webm', data: b64 } },
+        {
+          text: 'Listen to this Singapore user voice message to Supper Kaki AI. Return ONLY JSON: {"transcript":"what user asked","reply":"helpful warm Singlish answer under 45 words recommending real SG Mala, kopi or photobooth spots"}.',
+        },
+      ],
+      0.6
+    );
+
+    let replyAudioDataUrl = null;
+    if (parsed.reply) {
+      try {
+        const tts = await callGemini('gemini-3.8-flash-tts', {
+          contents: [{ parts: [{ text: parsed.reply }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
+          },
+        });
+        const tp = tts?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+        if (tp) {
+          replyAudioDataUrl = `data:${tp.inlineData.mimeType || 'audio/wav'};base64,${tp.inlineData.data}`;
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+    sendJson(res, 200, { ...parsed, replyAudioDataUrl, model: `${model}+gemini-3.8-flash-tts` });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+async function handleLyriaBgm(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const vibePrompts = {
+      mala: 'Cozy warm Singapore kopitiam acoustic lo-fi groove with nylon guitar, electric piano, and gentle street food percussion, instrumental no vocals',
+      photobooth: 'Vibrant Y2K Bugis Street neon synth-pop groove with bright bells, bouncy bass, and upbeat photo booth energy, instrumental no vocals',
+      claw: 'Playful sparkling Pasar Malam arcade marimba and electronic chord groove, cheerful night market energy, instrumental no vocals',
+    };
+    const prompt = vibePrompts[payload.vibe] || vibePrompts.mala;
+    const data = await callGemini('lyria-3-clip-preview', {
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseModalities: ['AUDIO'] },
+    });
+    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+    if (!part) throw new Error('No Lyria audio returned');
+    const mime = part.inlineData.mimeType || 'audio/mpeg';
+    sendJson(res, 200, {
+      audioDataUrl: `data:${mime};base64,${part.inlineData.data}`,
+      model: 'lyria-3-clip-preview',
+    });
   } catch (err) {
     sendJson(res, 500, { error: err.message });
   }
@@ -317,6 +503,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlPath === '/api/nano-remix') return handleNanoRemix(req, res);
   if (req.method === 'POST' && urlPath === '/api/stickerfy') return handleStickerfy(req, res);
   if (req.method === 'POST' && urlPath === '/api/kaki-chat') return handleKakiChat(req, res);
+  if (req.method === 'POST' && urlPath === '/api/culture-decode') return handleCultureDecode(req, res);
+  if (req.method === 'POST' && urlPath === '/api/voice-order') return handleVoiceOrder(req, res);
+  if (req.method === 'POST' && urlPath === '/api/audio-ask') return handleAudioAsk(req, res);
+  if (req.method === 'POST' && urlPath === '/api/lyria-bgm') return handleLyriaBgm(req, res);
   if (req.method === 'POST' && urlPath === '/api/share-strip') {
     try {
       const payload = JSON.parse((await readBody(req)) || '{}');
