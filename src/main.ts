@@ -1,4 +1,5 @@
 import { sfx } from './audio';
+import { PasarMalamClawGame, PlushieDef } from './clawMachine';
 import { HandGestureController } from './handControl';
 import {
   BASE_INFO,
@@ -73,7 +74,9 @@ class KopitiamMalaGame {
   private lastReceipt: ReceiptResult | null = null;
   private showShopModal = false;
   private dayEndMode = false;
-  private activeActivity: 'mala' | 'photobooth' = 'mala';
+  private activeActivity: 'mala' | 'photobooth' | 'claw' = 'mala';
+  private clawGame!: PasarMalamClawGame;
+  private wonPlushies: PlushieDef[] = [];
   private chatOpen = false;
   private chatHistory: { role: 'user' | 'model'; text: string; links?: { title: string; uri: string }[] }[] = [
     {
@@ -96,6 +99,10 @@ class KopitiamMalaGame {
         }
       },
       onThumbsUp: () => {
+        if (this.activeActivity === 'claw') {
+          this.clawGame.dropClaw();
+          return;
+        }
         if (this.showIntroModal) {
           document.getElementById('btn-start-game')?.click();
         } else if (this.lastReceipt) {
@@ -103,6 +110,11 @@ class KopitiamMalaGame {
         } else if (this.activeTab === 'wok' && this.currentOrder) {
           if (!this.isWokCooking) this.startWokIgnite();
           else this.finishWokAndServe();
+        }
+      },
+      onHandMove: (normX) => {
+        if (this.activeActivity === 'claw' && this.clawGame) {
+          this.clawGame.steerNormalized(normX);
         }
       },
       onHeadTilt: (dir) => {
@@ -124,7 +136,7 @@ class KopitiamMalaGame {
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  private switchActivity(act: 'mala' | 'photobooth'): void {
+  private switchActivity(act: 'mala' | 'photobooth' | 'claw'): void {
     if (act === 'photobooth' && this.handControl.isActive()) {
       this.handControl.stop();
     }
@@ -134,6 +146,8 @@ class KopitiamMalaGame {
     });
     document.getElementById('mala-activity')!.style.display = act === 'mala' ? 'block' : 'none';
     document.getElementById('photobooth-activity')!.style.display = act === 'photobooth' ? 'block' : 'none';
+    document.getElementById('claw-activity')!.style.display = act === 'claw' ? 'flex' : 'none';
+    if (act === 'claw') this.updateClawHud();
   }
   private freshBasket(): BasketState {
     return {
@@ -162,6 +176,7 @@ class KopitiamMalaGame {
         <div class="activity-tabs">
           <button class="activity-tab active" data-activity="mala">🍜 1. Heng Heng Mala</button>
           <button class="activity-tab" data-activity="photobooth">📸 2. SHIOK!CUTS Photobooth</button>
+          <button class="activity-tab" data-activity="claw">🕹️ 3. Pasar Malam Claw</button>
         </div>
       </nav>
 
@@ -217,6 +232,30 @@ class KopitiamMalaGame {
         ></iframe>
       </div>
 
+      <section id="claw-activity" class="claw-stage" style="display:none;">
+        <div class="claw-header-bar">
+          <div>
+            <span style="font-size:15px;font-weight:800;color:#fde047;">🕹️ PASAR MALAM CLAW • 夜市抓娃娃</span>
+            <span id="claw-status" style="margin-left:10px;font-size:12px;color:#86efac;">Point/Steer + Pinch or Drop!</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="stat-pill" id="claw-wallet">💵 $24.00</span>
+            <button class="pixel-btn" id="btn-claw-hand">🖐️ Hand Mode</button>
+          </div>
+        </div>
+        <div class="claw-canvas-wrap">
+          <canvas id="claw-canvas"></canvas>
+        </div>
+        <div class="claw-controls-bar">
+          <button class="pixel-btn" id="btn-claw-left">⬅ LEFT</button>
+          <button class="pixel-btn gold" id="btn-claw-drop" style="padding:10px 22px;font-size:13px;">⬇️ DROP CLAW ($2.00)</button>
+          <button class="pixel-btn" id="btn-claw-right">RIGHT ➡</button>
+        </div>
+        <div class="claw-shelf" id="claw-shelf">
+          <span style="font-size:11px;color:#cbd5e1;">🏆 SG Plushies Won: None yet — grab one!</span>
+        </div>
+      </section>
+
       <button class="kaki-fab" id="btn-kaki-fab">💬 🇸🇬 Supper Kaki AI</button>
       <aside class="kaki-drawer" id="kaki-drawer" style="display:none;"></aside>
     `;
@@ -233,6 +272,40 @@ class KopitiamMalaGame {
 
     document.getElementById('btn-hand-mode')!.addEventListener('click', () => {
       this.handControl.toggle();
+    });
+
+    const clawCanvas = document.getElementById('claw-canvas') as HTMLCanvasElement;
+    this.clawGame = new PasarMalamClawGame(clawCanvas, {
+      onWin: (plushie) => {
+        this.cash = Number((this.cash + plushie.reward).toFixed(2));
+        this.wonPlushies.push(plushie);
+        this.updateHud();
+        this.updateClawHud();
+      },
+      onSpendPlay: () => {
+        if (this.cash < 2) return false;
+        this.cash = Number((this.cash - 2).toFixed(2));
+        this.updateHud();
+        this.updateClawHud();
+        return true;
+      },
+      onStatus: (msg) => {
+        const el = document.getElementById('claw-status');
+        if (el) el.textContent = msg;
+      },
+    });
+    clawCanvas.addEventListener('mousemove', (e) => {
+      const r = clawCanvas.getBoundingClientRect();
+      this.clawGame.steerNormalized((e.clientX - r.left) / r.width);
+    });
+    clawCanvas.addEventListener('click', () => this.clawGame.dropClaw());
+    document.getElementById('btn-claw-left')!.addEventListener('click', () => this.clawGame.moveBy(-48));
+    document.getElementById('btn-claw-right')!.addEventListener('click', () => this.clawGame.moveBy(48));
+    document.getElementById('btn-claw-drop')!.addEventListener('click', () => this.clawGame.dropClaw());
+    document.getElementById('btn-claw-hand')!.addEventListener('click', async () => {
+      const active = await this.handControl.toggle();
+      const b = document.getElementById('btn-claw-hand');
+      if (b) b.textContent = active ? '🖐️ Hand Mode ON' : '🖐️ Hand Mode';
     });
 
     document.getElementById('btn-bgm')!.addEventListener('click', (e) => {
@@ -258,7 +331,7 @@ class KopitiamMalaGame {
 
     document.querySelectorAll('.activity-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const act = (btn as HTMLElement).dataset.activity as 'mala' | 'photobooth';
+        const act = (btn as HTMLElement).dataset.activity as 'mala' | 'photobooth' | 'claw';
         this.switchActivity(act);
       });
     });
@@ -1578,12 +1651,31 @@ class KopitiamMalaGame {
     }
   }
 
+  private updateClawHud(): void {
+    const w = document.getElementById('claw-wallet');
+    if (w) w.textContent = `💵 $${this.cash.toFixed(2)}`;
+    const shelf = document.getElementById('claw-shelf');
+    if (shelf) {
+      shelf.innerHTML =
+        this.wonPlushies.length === 0
+          ? `<span style="font-size:11px;color:#cbd5e1;">🏆 SG Plushies Won: Grab Merlion, Otter, Chili Crab & Kopi!</span>`
+          : `<span style="font-size:11px;color:#fde047;font-weight:700;">🏆 Won (${this.wonPlushies.length}):</span>` +
+            this.wonPlushies
+              .map((p) => `<span class="stat-pill">${p.emoji} ${p.name}</span>`)
+              .join('');
+    }
+  }
+
   private loop(now: number): void {
     const dt = Math.min(0.1, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
 
+    if (this.activeActivity === 'claw') {
+      this.clawGame.updateAndRender(dt);
+    }
+
     const paused =
-      this.activeActivity === 'photobooth' ||
+      this.activeActivity !== 'mala' ||
       this.showIntroModal ||
       this.showShopModal ||
       Boolean(this.lastReceipt);

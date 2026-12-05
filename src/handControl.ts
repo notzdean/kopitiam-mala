@@ -4,6 +4,7 @@ export interface HandControlCallbacks {
   onWokWave: () => void;
   onThumbsUp: () => void;
   onHeadTilt: (dir: 'prev' | 'next') => void;
+  onHandMove?: (normX: number) => void;
   onStatusChange: (active: boolean, label: string) => void;
 }
 
@@ -238,6 +239,7 @@ export class HandGestureController {
     const targetY = Math.max(8, Math.min(window.innerHeight - 8, indexTip.y * window.innerHeight));
     this.curX += (targetX - this.curX) * 0.42;
     this.curY += (targetY - this.curY) * 0.42;
+    this.callbacks.onHandMove?.(1 - indexTip.x);
 
     if (this.cursorEl) {
       this.cursorEl.style.left = `${this.curX}px`;
