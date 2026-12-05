@@ -15,11 +15,14 @@ import {
   Mic,
   MicOff,
   Smile,
+  Wand2,
 } from 'lucide-react';
 import { FaceLandmarker, FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { FILTER_PRESETS } from '../data/filters';
-import { CapturedShot, FilterPreset, StripLayoutSpec } from '../types/photobooth';
+import { getStickerImageUrl } from '../data/stickers';
+import { CapturedShot, FilterPreset, StickerDefinition, StripLayoutSpec } from '../types/photobooth';
 import { generateDemoShots } from '../utils/demoPoses';
+import { stickerfyFromImageDataUrl } from '../utils/stickerfyClient';
 import { playCountdownBeep, playShutterSound } from '../utils/soundEffects';
 
 interface CameraBoothProps {
@@ -32,6 +35,8 @@ interface CameraBoothProps {
   onToggleDateStamp: () => void;
   lens05xVignette: boolean;
   onToggleLens05x: () => void;
+  customStickers: StickerDefinition[];
+  onAddScannedSticker: (sticker: StickerDefinition) => void;
   onProceedToStudio: () => void;
 }
 
@@ -45,11 +50,14 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   onToggleDateStamp,
   lens05xVignette,
   onToggleLens05x,
+  customStickers,
+  onAddScannedSticker,
   onProceedToStudio,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const itemFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -68,6 +76,12 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   const [vSignEnabled, setVSignEnabled] = useState(true);
   const [smileEnabled, setSmileEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [itemScanEnabled, setItemScanEnabled] = useState(true);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [stickerBusy, setStickerBusy] = useState(false);
+  const stickerBusyRef = useRef(false);
+  stickerBusyRef.current = stickerBusy;
+  const lastStickerScanAtRef = useRef(0);
   const [triggerBanner, setTriggerBanner] = useState<string | null>(null);
   const [handModelReady, setHandModelReady] = useState(false);
   const lastSnapAtRef = useRef<number>(0);
@@ -155,6 +169,158 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
     ctx.restore();
     return canvas.toDataURL('image/jpeg', 0.92);
   }, [mirrored]);
+
+  const processStickerfyDataUrl = useCallback(
+    async (rawDataUrl: string) => {
+      if (stickerBusyRef.current) return;
+      stickerBusyRef.current = true;
+      setStickerBusy(true);
+      setScanProgress(0);
+      lastStickerScanAtRef.current = Date.now();
+      if (soundOn) playShutterSound();
+      setFlashActive(true);
+      setTimeout(() => setFlashActive(false), 320);
+      setTriggerBanner('🍌 Nano Banana sticker-fying item...');
+
+      try {
+        const sticker = await stickerfyFromImageDataUrl(rawDataUrl);
+        onAddScannedSticker(sticker);
+        setTriggerBanner(`✨ Sticker "${sticker.name}" added to frame!`);
+        setTimeout(() => setTriggerBanner(null), 2600);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not sticker-fy item';
+        setTriggerBanner(`⚠️ ${msg}`);
+        setTimeout(() => setTriggerBanner(null), 2400);
+      } finally {
+        stickerBusyRef.current = false;
+        setStickerBusy(false);
+      }
+    },
+    [onAddScannedSticker, soundOn]
+  );
+
+  const handleManualScanItem = useCallback(() => {
+    const raw = grabVideoFrame();
+    if (!raw) return;
+    void processStickerfyDataUrl(raw);
+  }, [grabVideoFrame, processStickerfyDataUrl]);
+
+  const handleItemFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = 720;
+        c.height = Math.max(400, Math.round((img.height / img.width) * 720));
+        c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+        void processStickerfyDataUrl(c.toDataURL('image/jpeg', 0.9));
+      };
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  // Auto Item Hold-Up Scanner: detects when a physical object is brought close to camera center & held steady!
+  useEffect(() => {
+    if (!itemScanEnabled || !cameraReady) {
+      setScanProgress(0);
+      return;
+    }
+
+    const roiCanvas = document.createElement('canvas');
+    roiCanvas.width = 48;
+    roiCanvas.height = 48;
+    const roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true })!;
+
+    let baseline: Uint8ClampedArray | null = null;
+    let prev: Uint8ClampedArray | null = null;
+    let steadyCount = 0;
+
+    const timer = setInterval(() => {
+      const video = videoRef.current;
+      if (
+        !video ||
+        video.readyState < 2 ||
+        isShootingRef.current ||
+        stickerBusyRef.current ||
+        Date.now() - lastStickerScanAtRef.current < 10000
+      ) {
+        steadyCount = 0;
+        setScanProgress(0);
+        return;
+      }
+
+      // Sample center 36% crop where users hold items up to the lens
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const cropSize = Math.min(vw, vh) * 0.36;
+      const sx = (vw - cropSize) / 2;
+      const sy = (vh - cropSize) / 2;
+      roiCtx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, 48, 48);
+      const cur = roiCtx.getImageData(0, 0, 48, 48).data;
+
+      if (!baseline) {
+        baseline = new Uint8ClampedArray(cur);
+        prev = new Uint8ClampedArray(cur);
+        return;
+      }
+
+      let baseDiff = 0;
+      let moveDiff = 0;
+      const totalPx = 48 * 48;
+      for (let i = 0; i < cur.length; i += 4) {
+        baseDiff +=
+          (Math.abs(cur[i] - baseline[i]) +
+            Math.abs(cur[i + 1] - baseline[i + 1]) +
+            Math.abs(cur[i + 2] - baseline[i + 2])) /
+          3;
+        if (prev) {
+          moveDiff +=
+            (Math.abs(cur[i] - prev[i]) +
+              Math.abs(cur[i + 1] - prev[i + 1]) +
+              Math.abs(cur[i + 2] - prev[i + 2])) /
+            3;
+        }
+      }
+      baseDiff /= totalPx;
+      moveDiff /= totalPx;
+
+      // Update slow baseline when idle so lighting drift doesn't trigger false scans
+      if (baseDiff < 18) {
+        for (let i = 0; i < baseline.length; i += 4) {
+          baseline[i] = Math.round(baseline[i] * 0.85 + cur[i] * 0.15);
+          baseline[i + 1] = Math.round(baseline[i + 1] * 0.85 + cur[i + 1] * 0.15);
+          baseline[i + 2] = Math.round(baseline[i + 2] * 0.85 + cur[i + 2] * 0.15);
+        }
+        steadyCount = 0;
+        setScanProgress(0);
+      } else if (baseDiff > 24 && moveDiff < 15) {
+        // Object held in front of lens & held steady!
+        steadyCount++;
+        const pct = Math.min(100, steadyCount * 25);
+        setScanProgress(pct);
+        if (steadyCount >= 4) {
+          steadyCount = 0;
+          baseline = null;
+          setScanProgress(0);
+          const raw = grabVideoFrame();
+          if (raw) void processStickerfyDataUrl(raw);
+        }
+      } else {
+        steadyCount = Math.max(0, steadyCount - 1);
+        setScanProgress(Math.min(100, steadyCount * 25));
+      }
+
+      prev = new Uint8ClampedArray(cur);
+    }, 300);
+
+    return () => clearInterval(timer);
+  }, [itemScanEnabled, cameraReady, grabVideoFrame, processStickerfyDataUrl]);
 
   const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
@@ -674,6 +840,20 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
 
             <button
               type="button"
+              onClick={() => setItemScanEnabled((s) => !s)}
+              title="Auto sticker-fy physical items held up to the camera!"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                itemScanEnabled
+                  ? 'bg-yellow-400/20 border-yellow-300/60 text-yellow-200'
+                  : 'bg-white/5 border-white/10 text-white/60'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              🪄 Auto Item {itemScanEnabled ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSoundOn((s) => !s)}
               title="Toggle Booth Beeps"
               className="p-2 rounded-full bg-white/5 border border-white/10 text-white/70 hover:text-white transition cursor-pointer"
@@ -749,6 +929,66 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
             </div>
           )}
 
+          {/* Auto Item Sticker-fy Reticle (subtle center guide while cam is live) */}
+          {cameraReady && itemScanEnabled && countdown === null && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div
+                className={`w-44 h-44 rounded-3xl border-2 border-dashed transition-all duration-200 flex flex-col items-center justify-end p-2.5 ${
+                  scanProgress > 0
+                    ? 'border-yellow-300 bg-yellow-400/10 shadow-[0_0_24px_rgba(250,204,21,0.35)] scale-105'
+                    : 'border-white/25 bg-transparent'
+                }`}
+              >
+                {scanProgress > 0 ? (
+                  <div className="w-full space-y-1">
+                    <div className="text-[10px] font-mono-code font-bold text-center text-yellow-200">
+                      🍌 HOLD STEADY {scanProgress}%
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-black/50 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-yellow-300 to-[#ff3b7f] transition-all duration-200"
+                        style={{ width: `${scanProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-black/45 text-[9px] font-mono-code text-white/75">
+                    🪄 HOLD ITEM HERE
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Scanned Item Stickers Appearing Live Right Inside Booth Frame Corners */}
+          {customStickers.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+              {customStickers.slice(0, 4).map((stk, i) => {
+                const cornerClasses = [
+                  'top-10 left-4 -rotate-6',
+                  'top-10 right-4 rotate-6',
+                  'bottom-10 left-4 rotate-6',
+                  'bottom-10 right-4 -rotate-6',
+                ];
+                return (
+                  <div
+                    key={stk.id}
+                    className={`absolute ${cornerClasses[i % 4]} flex flex-col items-center`}
+                  >
+                    <img
+                      src={getStickerImageUrl(stk)}
+                      alt={stk.name}
+                      className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+                    />
+                    <span className="mt-0.5 px-2 py-0.5 rounded-full bg-black/70 border border-yellow-300/50 text-[10px] font-mono-code font-bold text-yellow-200">
+                      🪄 {stk.name}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* Camera Unavailable / Permission Fallback Overlay */}
           {!cameraReady && (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#13262a] via-[#0e1b1e] to-[#261419]">
@@ -777,6 +1017,14 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
                 >
                   <ImagePlus className="w-4 h-4" />
                   Upload Photos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => itemFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-yellow-400/25 to-amber-500/25 hover:from-yellow-400/35 hover:to-amber-500/35 border border-yellow-300/60 text-yellow-200 font-bold text-sm transition cursor-pointer"
+                >
+                  <Wand2 className="w-4 h-4" />
+                  🪄 Sticker-fy Prop
                 </button>
                 <button
                   type="button"
@@ -861,6 +1109,32 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
               <ImagePlus className="w-3.5 h-3.5" />
               Upload Photos
             </button>
+
+            <button
+              type="button"
+              disabled={isAutoShooting || stickerBusy}
+              onClick={() =>
+                cameraReady ? handleManualScanItem() : itemFileInputRef.current?.click()
+              }
+              title="Turn any real object or photo into a die-cut booth sticker via Nano Banana!"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-yellow-400/20 to-amber-500/20 hover:from-yellow-400/30 hover:to-amber-500/30 border border-yellow-300/50 text-xs font-bold text-yellow-200 transition cursor-pointer disabled:opacity-50"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              {stickerBusy
+                ? 'Sticker-fying...'
+                : cameraReady
+                ? '🪄 Sticker-fy Item Now'
+                : '🪄 Sticker-fy Prop Photo'}
+            </button>
+
+            <input
+              id="input-stickerfy-item"
+              ref={itemFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleItemFileUpload}
+              className="hidden"
+            />
 
             <input
               ref={fileInputRef}

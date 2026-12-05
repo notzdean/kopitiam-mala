@@ -191,6 +191,68 @@ async function handleNanoRemix(req, res) {
   }
 }
 
+async function handleStickerfy(req, res) {
+  if (!GEMINI_API_KEY) return sendJson(res, 400, { error: 'GEMINI_API_KEY not configured' });
+  try {
+    const payload = JSON.parse((await readBody(req)) || '{}');
+    const { mimeType, data: b64 } = stripDataUrlPrefix(payload.imageBase64);
+    if (!b64) return sendJson(res, 400, { error: 'Missing image' });
+
+    const prompt =
+      'Look at the physical object/prop held up in the foreground center of this camera photo (ignore any background room, fingers, or person). In your short TEXT reply, output ONLY a catchy 1-3 word sticker label (for example "Kopi Cup" or "Plushie" or "Shades"). In your IMAGE output, isolate ONLY that single held object and restyle it into an adorable glossy die-cut vinyl photobooth sticker with a clean thick white vinyl sticker outline border, vibrant studio shine, centered cleanly in the middle of a completely flat solid uniform pure chroma-green #00FF00 background with zero drop shadow and NO text inside the image.';
+
+    const data = await callGemini('gemini-3-pro-image', {
+      contents: [
+        {
+          parts: [{ inlineData: { mimeType, data: b64 } }, { text: prompt }],
+        },
+      ],
+      generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+    });
+
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const imgPart = parts.find((p) => p.inlineData?.data);
+    if (!imgPart) throw new Error('No sticker image generated');
+    const outMime = imgPart.inlineData.mimeType || 'image/png';
+    let label = parts
+      .map((p) => p.text)
+      .filter(Boolean)
+      .join(' ')
+      .replace(/["`*#\n\r]/g, ' ')
+      .trim();
+
+    if (!label || label.length > 28) {
+      try {
+        const lblRes = await callGemini('gemini-3.5-flash-lite', {
+          contents: [
+            {
+              parts: [
+                { inlineData: { mimeType: outMime, data: imgPart.inlineData.data } },
+                { text: 'Name the single item in this sticker in 1 to 3 short title-case words (e.g., "Kaya Toast", "Kopi Cup", "Shades"). Reply with ONLY the name.' },
+              ],
+            },
+          ],
+          generationConfig: { maxOutputTokens: 16, temperature: 0.2 },
+        });
+        const detected = lblRes?.candidates?.[0]?.content?.parts?.[0]?.text
+          ?.replace(/["`*#\n\r]/g, ' ')
+          .trim();
+        if (detected && detected.length <= 28) label = detected;
+      } catch {
+        // fallback below
+      }
+    }
+    if (!label || label.length > 28) label = 'Scanned Prop';
+
+    sendJson(res, 200, {
+      imageDataUrl: `data:${outMime};base64,${imgPart.inlineData.data}`,
+      label,
+    });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
 async function handleKakiChat(req, res) {
   if (!GEMINI_API_KEY) {
     return sendJson(res, 200, {
@@ -253,6 +315,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && urlPath === '/api/tts') return handleTts(req, res);
   if (req.method === 'POST' && urlPath === '/api/vision-roast') return handleVisionRoast(req, res);
   if (req.method === 'POST' && urlPath === '/api/nano-remix') return handleNanoRemix(req, res);
+  if (req.method === 'POST' && urlPath === '/api/stickerfy') return handleStickerfy(req, res);
   if (req.method === 'POST' && urlPath === '/api/kaki-chat') return handleKakiChat(req, res);
   if (req.method === 'POST' && urlPath === '/api/share-strip') {
     try {

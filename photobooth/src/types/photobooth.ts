@@ -49,8 +49,9 @@ export interface FilterPreset {
 export interface StickerDefinition {
   id: string;
   name: string;
-  category: 'makan' | 'icons' | 'singlish';
-  svg: string;
+  category: 'custom' | 'makan' | 'icons' | 'singlish';
+  svg?: string;
+  imageDataUrl?: string;
 }
 
 export interface PlacedSticker {

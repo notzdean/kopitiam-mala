@@ -1,10 +1,11 @@
 import { getSlotRect } from '../data/layouts';
-import { STICKERS, stickerToDataUrl } from '../data/stickers';
+import { getStickerImageUrl, STICKERS } from '../data/stickers';
 import {
   CapturedShot,
   FilterPreset,
   FrameTheme,
   PlacedSticker,
+  StickerDefinition,
   StripLayoutSpec,
 } from '../types/photobooth';
 
@@ -510,6 +511,7 @@ export interface RenderStripOptions {
   filter: FilterPreset;
   shots: (CapturedShot | undefined)[];
   placedStickers: PlacedSticker[];
+  customStickers?: StickerDefinition[];
   caption: string;
   showDateStamp: boolean;
   showSgTimestamp: boolean;
@@ -528,6 +530,7 @@ export async function renderStripToCanvas(
     filter,
     shots,
     placedStickers,
+    customStickers = [],
     caption,
     showDateStamp,
     showSgTimestamp,
@@ -610,13 +613,14 @@ export async function renderStripToCanvas(
     ctx.restore();
   }
 
-  // 3. Draw placed Singlish & local SVG stickers
+  // 3. Draw placed Singlish, local & scanned Nano Banana stickers
+  const allStickers = [...customStickers, ...STICKERS];
   const baseStickerPx = layout.cols === 2 ? 150 : 124;
   for (const placed of placedStickers) {
-    const def = STICKERS.find((s) => s.id === placed.stickerId);
+    const def = allStickers.find((s) => s.id === placed.stickerId);
     if (!def) continue;
     try {
-      const img = await loadImageCached(stickerToDataUrl(def.svg));
+      const img = await loadImageCached(getStickerImageUrl(def));
       const size = baseStickerPx * placed.scale;
       const cx = placed.x * layout.canvasWidth;
       const cy = placed.y * layout.canvasHeight;

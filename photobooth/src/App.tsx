@@ -10,6 +10,7 @@ import {
   FilterPreset,
   FrameTheme,
   PlacedSticker,
+  StickerDefinition,
   StripLayoutId,
 } from './types/photobooth';
 
@@ -26,11 +27,35 @@ export function App() {
     undefined,
   ]);
   const [placedStickers, setPlacedStickers] = useState<PlacedSticker[]>([]);
+  const [customStickers, setCustomStickers] = useState<StickerDefinition[]>([]);
   const [caption, setCaption] = useState<string>('');
 
   const [showDateStamp, setShowDateStamp] = useState<boolean>(true);
   const [showSgTimestamp, setShowSgTimestamp] = useState<boolean>(true);
   const [lens05xVignette, setLens05xVignette] = useState<boolean>(true);
+
+  const handleAddScannedSticker = (sticker: StickerDefinition) => {
+    setCustomStickers((prev) => [sticker, ...prev]);
+    const idx = placedStickers.length % 4;
+    const cornerSpots = [
+      { x: 0.16, y: 0.17, rot: -10 },
+      { x: 0.84, y: 0.34, rot: 11 },
+      { x: 0.17, y: 0.62, rot: -8 },
+      { x: 0.83, y: 0.80, rot: 9 },
+    ];
+    const spot = cornerSpots[idx];
+    setPlacedStickers((prev) => [
+      ...prev,
+      {
+        instanceId: `scan-inst-${Date.now()}`,
+        stickerId: sticker.id,
+        x: spot.x,
+        y: spot.y,
+        scale: 1.05,
+        rotation: spot.rot,
+      },
+    ]);
+  };
 
   const layout = STRIP_LAYOUTS[layoutId];
 
@@ -145,6 +170,8 @@ export function App() {
             onToggleDateStamp={() => setShowDateStamp((v) => !v)}
             lens05xVignette={lens05xVignette}
             onToggleLens05x={() => setLens05xVignette((v) => !v)}
+            customStickers={customStickers}
+            onAddScannedSticker={handleAddScannedSticker}
             onProceedToStudio={() => setStage('studio')}
           />
         ) : (
@@ -156,6 +183,7 @@ export function App() {
             selectedFilter={selectedFilter}
             onSelectFilter={setSelectedFilter}
             placedStickers={placedStickers}
+            customStickers={customStickers}
             onUpdateStickers={setPlacedStickers}
             caption={caption}
             onChangeCaption={setCaption}

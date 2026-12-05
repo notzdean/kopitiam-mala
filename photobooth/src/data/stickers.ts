@@ -1,5 +1,14 @@
 import { StickerDefinition } from '../types/photobooth';
 
+export function stickerToDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function getStickerImageUrl(def: StickerDefinition): string {
+  if (def.imageDataUrl) return def.imageDataUrl;
+  return stickerToDataUrl(def.svg || '');
+}
+
 export const STICKERS: StickerDefinition[] = [
   // === MAKAN & KOPI ===
   {
@@ -290,7 +299,3 @@ export const STICKERS: StickerDefinition[] = [
     </svg>`,
   },
 ];
-
-export function stickerToDataUrl(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}

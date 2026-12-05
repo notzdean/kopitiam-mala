@@ -23,13 +23,14 @@ import {
 import QRCode from 'qrcode';
 import { FILTER_PRESETS } from '../data/filters';
 import { FRAME_CATEGORIES, FRAME_THEMES } from '../data/frames';
-import { STICKERS, stickerToDataUrl } from '../data/stickers';
+import { getStickerImageUrl, STICKERS } from '../data/stickers';
 import {
   CapturedShot,
   FilterPreset,
   FrameCategory,
   FrameTheme,
   PlacedSticker,
+  StickerDefinition,
   StripLayoutSpec,
 } from '../types/photobooth';
 import { renderStripToCanvas } from '../utils/canvasRenderer';
@@ -43,6 +44,7 @@ interface StripStudioProps {
   selectedFilter: FilterPreset;
   onSelectFilter: (filter: FilterPreset) => void;
   placedStickers: PlacedSticker[];
+  customStickers?: StickerDefinition[];
   onUpdateStickers: (stickers: PlacedSticker[]) => void;
   caption: string;
   onChangeCaption: (c: string) => void;
@@ -72,6 +74,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
   selectedFilter,
   onSelectFilter,
   placedStickers,
+  customStickers = [],
   onUpdateStickers,
   caption,
   onChangeCaption,
@@ -99,7 +102,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrShareLink, setQrShareLink] = useState<string | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
-  const [stickerCategory, setStickerCategory] = useState<'all' | 'makan' | 'icons' | 'singlish'>(
+  const [stickerCategory, setStickerCategory] = useState<'all' | 'custom' | 'makan' | 'icons' | 'singlish'>(
     'all'
   );
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
@@ -146,6 +149,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       filter: selectedFilter,
       shots,
       placedStickers: [],
+      customStickers,
       caption,
       showDateStamp,
       showSgTimestamp,
@@ -181,8 +185,10 @@ export const StripStudio: React.FC<StripStudioProps> = ({
     setSelectedStickerId(newItem.instanceId);
   };
 
+  const allStickers = [...customStickers, ...STICKERS];
+
   const handleStickerBomb = () => {
-    const shuffled = [...STICKERS].sort(() => Math.random() - 0.5).slice(0, 4);
+    const shuffled = [...allStickers].sort(() => Math.random() - 0.5).slice(0, 4);
     const spots = [
       { x: 0.14, y: 0.18, rot: -14 },
       { x: 0.86, y: 0.36, rot: 12 },
@@ -262,6 +268,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       filter: selectedFilter,
       shots,
       placedStickers,
+      customStickers,
       caption,
       showDateStamp,
       showSgTimestamp,
@@ -339,6 +346,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
         filter: selectedFilter,
         shots,
         placedStickers,
+        customStickers,
         caption,
         showDateStamp,
         showSgTimestamp,
@@ -372,6 +380,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       filter: selectedFilter,
       shots,
       placedStickers,
+      customStickers,
       caption,
       showDateStamp,
       showSgTimestamp,
@@ -395,6 +404,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
         filter: selectedFilter,
         shots,
         placedStickers,
+        customStickers,
         caption,
         showDateStamp,
         showSgTimestamp,
@@ -427,6 +437,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
       filter: selectedFilter,
       shots,
       placedStickers,
+      customStickers,
       caption,
       showDateStamp,
       showSgTimestamp,
@@ -467,8 +478,8 @@ export const StripStudio: React.FC<StripStudioProps> = ({
 
   const filteredStickers =
     stickerCategory === 'all'
-      ? STICKERS
-      : STICKERS.filter((s) => s.category === stickerCategory);
+      ? allStickers
+      : allStickers.filter((s) => s.category === stickerCategory);
 
   const activeStickerObj = placedStickers.find((s) => s.instanceId === selectedStickerId);
   const baseStickerPx = layout.cols === 2 ? 150 : 124;
@@ -577,7 +588,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
 
           {/* Interactive Placed Stickers */}
           {placedStickers.map((placed) => {
-            const def = STICKERS.find((s) => s.id === placed.stickerId);
+            const def = allStickers.find((s) => s.id === placed.stickerId);
             if (!def) return null;
             const widthPct = ((baseStickerPx * placed.scale) / layout.canvasWidth) * 100;
             const isSelected = placed.instanceId === selectedStickerId;
@@ -602,7 +613,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
                 }`}
               >
                 <img
-                  src={stickerToDataUrl(def.svg)}
+                  src={getStickerImageUrl(def)}
                   alt={def.name}
                   draggable={false}
                   className="w-full h-full object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.35)] pointer-events-none"
@@ -754,7 +765,10 @@ export const StripStudio: React.FC<StripStudioProps> = ({
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: 'all', label: 'All (16)' },
+                    { id: 'all', label: `All (${allStickers.length})` },
+                    ...(customStickers.length > 0
+                      ? [{ id: 'custom' as const, label: `🪄 Scanned (${customStickers.length})` }]
+                      : []),
                     { id: 'makan', label: '🧋 Makan & Kopi' },
                     { id: 'icons', label: '🦦 SG Icons' },
                     { id: 'singlish', label: '💬 Singlish' },
@@ -808,7 +822,7 @@ export const StripStudio: React.FC<StripStudioProps> = ({
                   className="group flex flex-col items-center p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.11] border border-white/10 hover:border-[#ff3b7f]/60 transition cursor-pointer"
                 >
                   <img
-                    src={stickerToDataUrl(stk.svg)}
+                    src={getStickerImageUrl(stk)}
                     alt={stk.name}
                     className="w-16 h-16 object-contain group-hover:scale-110 transition-transform"
                   />
