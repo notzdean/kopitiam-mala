@@ -14,8 +14,9 @@ import {
   Hand,
   Mic,
   MicOff,
+  Smile,
 } from 'lucide-react';
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { FILTER_PRESETS } from '../data/filters';
 import { CapturedShot, FilterPreset, StripLayoutSpec } from '../types/photobooth';
 import { generateDemoShots } from '../utils/demoPoses';
@@ -63,14 +64,17 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
   const [flashActive, setFlashActive] = useState(false);
   const [uploadSlotIndex, setUploadSlotIndex] = useState<number | null>(null);
 
-  // Hands-free Auto-Capture: V-Sign (MediaPipe) + "Cheers!" Voice (Web Speech API)
+  // Hands-free Auto-Capture: V-Sign + Air-Swipe (HandLandmarker), Smile (FaceLandmarker), "Cheers!" (Voice)
   const [vSignEnabled, setVSignEnabled] = useState(true);
+  const [smileEnabled, setSmileEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [triggerBanner, setTriggerBanner] = useState<string | null>(null);
   const [handModelReady, setHandModelReady] = useState(false);
   const lastSnapAtRef = useRef<number>(0);
   const isShootingRef = useRef(false);
   isShootingRef.current = isAutoShooting;
+  const selectedFilterRef = useRef(selectedFilter);
+  selectedFilterRef.current = selectedFilter;
 
   const shotsRef = useRef(shots);
   shotsRef.current = shots;
@@ -248,14 +252,18 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
     [grabVideoFrame, onUpdateShots, soundOn]
   );
 
-  // V-Sign Hand Gesture Detection via MediaPipe HandLandmarker
+  // V-Sign + Air-Swipe Filter (HandLandmarker) & Big Smile Auto-Snap (FaceLandmarker)
   useEffect(() => {
-    if (!vSignEnabled || !cameraReady) return;
+    if ((!vSignEnabled && !smileEnabled) || !cameraReady) return;
     let cancelled = false;
     let landmarker: HandLandmarker | null = null;
+    let faceLandmarker: FaceLandmarker | null = null;
     let rafId = 0;
     let vHoldCount = 0;
+    let smileHoldCount = 0;
     let lastCheck = 0;
+    let prevPalmX: number | null = null;
+    let lastSwipeAt = 0;
 
     const isVSign = (lm: { x: number; y: number }[]) => {
       if (!lm || lm.length < 21) return false;
@@ -273,17 +281,32 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm'
         );
         if (cancelled) return;
-        landmarker = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 2,
-        });
+        if (vSignEnabled) {
+          landmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath:
+                'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+              delegate: 'GPU',
+            },
+            runningMode: 'VIDEO',
+            numHands: 2,
+          });
+        }
+        if (smileEnabled && !cancelled) {
+          faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath:
+                'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+              delegate: 'GPU',
+            },
+            outputFaceBlendshapes: true,
+            runningMode: 'VIDEO',
+            numFaces: 1,
+          });
+        }
         if (cancelled) {
-          landmarker.close();
+          landmarker?.close();
+          faceLandmarker?.close();
           return;
         }
         setHandModelReady(true);
@@ -291,21 +314,62 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
         const loop = (now: number) => {
           if (cancelled) return;
           rafId = requestAnimationFrame(loop);
-          if (now - lastCheck < 110 || isShootingRef.current) return;
+          if (now - lastCheck < 120 || isShootingRef.current) return;
           lastCheck = now;
           const video = videoRef.current;
-          if (!video || video.readyState < 2 || !landmarker) return;
+          if (!video || video.readyState < 2) return;
 
-          const res = landmarker.detectForVideo(video, now);
-          const detected = res.landmarks?.some((hand) => isVSign(hand)) ?? false;
-          if (detected) {
-            vHoldCount++;
-            if (vHoldCount >= 2) {
+          if (landmarker) {
+            const res = landmarker.detectForVideo(video, now);
+            const firstHand = res.landmarks?.[0];
+            if (firstHand) {
+              // Air-Swipe Filter Cycle
+              const palmX = 1 - firstHand[9].x;
+              if (prevPalmX !== null && Math.abs(palmX - prevPalmX) > 0.15 && now - lastSwipeAt > 1200) {
+                lastSwipeAt = now;
+                const dir = palmX > prevPalmX ? 1 : -1;
+                const curIdx = FILTER_PRESETS.findIndex((f) => f.id === selectedFilterRef.current.id);
+                const nextIdx = (curIdx + dir + FILTER_PRESETS.length) % FILTER_PRESETS.length;
+                const nextFilter = FILTER_PRESETS[nextIdx];
+                onSelectFilter(nextFilter);
+                setTriggerBanner(`👋 ${nextFilter.name.toUpperCase()}`);
+                setTimeout(() => setTriggerBanner(null), 1100);
+              }
+              prevPalmX = palmX;
+
+              const detected = res.landmarks?.some((hand) => isVSign(hand)) ?? false;
+              if (detected) {
+                vHoldCount++;
+                if (vHoldCount >= 2) {
+                  vHoldCount = 0;
+                  triggerHandsFreeSnap('✌️ V-SIGN! SNAPPING!');
+                  return;
+                }
+              } else {
+                vHoldCount = 0;
+              }
+            } else {
+              prevPalmX = null;
               vHoldCount = 0;
-              triggerHandsFreeSnap('✌️ V-SIGN! SNAPPING!');
             }
-          } else {
-            vHoldCount = 0;
+          }
+
+          if (faceLandmarker) {
+            const fRes = faceLandmarker.detectForVideo(video, now);
+            const cats = fRes.faceBlendshapes?.[0]?.categories;
+            if (cats) {
+              const sL = cats.find((c) => c.categoryName === 'mouthSmileLeft')?.score ?? 0;
+              const sR = cats.find((c) => c.categoryName === 'mouthSmileRight')?.score ?? 0;
+              if ((sL + sR) / 2 > 0.52) {
+                smileHoldCount++;
+                if (smileHoldCount >= 3) {
+                  smileHoldCount = 0;
+                  triggerHandsFreeSnap('😁 BIG SMILE! SNAPPING!');
+                }
+              } else {
+                smileHoldCount = 0;
+              }
+            }
           }
         };
         rafId = requestAnimationFrame(loop);
@@ -319,8 +383,9 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
       cancelAnimationFrame(rafId);
       setHandModelReady(false);
       landmarker?.close();
+      faceLandmarker?.close();
     };
-  }, [vSignEnabled, cameraReady, triggerHandsFreeSnap]);
+  }, [vSignEnabled, smileEnabled, cameraReady, triggerHandsFreeSnap, onSelectFilter]);
 
   // "Cheers!" Voice Auto-Capture via Web Speech API
   useEffect(() => {
@@ -568,7 +633,7 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
             <button
               type="button"
               onClick={() => setVSignEnabled((v) => !v)}
-              title="Auto-snap when showing V peace sign"
+              title="Auto-snap with V-Sign & Air-Swipe Filters"
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
                 vSignEnabled
                   ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
@@ -576,7 +641,21 @@ export const CameraBooth: React.FC<CameraBoothProps> = ({
               }`}
             >
               <Hand className="w-3.5 h-3.5" />
-              ✌️ V-Sign {vSignEnabled ? (handModelReady ? 'ON' : '...') : 'OFF'}
+              ✌️+👋 {vSignEnabled ? (handModelReady ? 'ON' : '...') : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSmileEnabled((s) => !s)}
+              title="Auto-snap when smiling wide"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                smileEnabled
+                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                  : 'bg-white/5 border-white/10 text-white/60'
+              }`}
+            >
+              <Smile className="w-3.5 h-3.5" />
+              😁 {smileEnabled ? 'ON' : 'OFF'}
             </button>
 
             <button
