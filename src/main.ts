@@ -53,7 +53,7 @@ class KopitiamMalaGame {
   private dragStartX = 0;
   private dragStartY = 0;
   private dragMoved = false;
-  private justDroppedBounce = false;
+  private isDraggingOverBowl = false;
 
   // Wok Minigame State
   private isWokCooking = false;
@@ -437,8 +437,8 @@ class KopitiamMalaGame {
 
     if (delta > 0) {
       sfx.playScoop(next);
-      this.justDroppedBounce = true;
-      this.sceneRenderer.triggerDropSplash(INGREDIENT_MAP[id]?.color || '#80deea');
+      const isWanted = Boolean(this.currentOrder.wantedIngredients[id]);
+      this.sceneRenderer.triggerDropSplash(INGREDIENT_MAP[id]?.color || '#80deea', isWanted);
     } else {
       sfx.playRemove();
     }
@@ -909,83 +909,56 @@ class KopitiamMalaGame {
     }
     this.dragIngredientId = null;
     this.dragMoved = false;
-    document.getElementById('pov-bowl-zone')?.classList.remove('drag-over');
+    this.isDraggingOverBowl = false;
   }
 
   private renderChillerTab(container: HTMLElement): void {
     const cardsHtml = INGREDIENTS.map((ing) => {
       const count = this.basket.scoops[ing.id] || 0;
       return `
-        <button class="tray-card tier-${ing.tier}" data-ing="${ing.id}" title="Drag into bowl or click +1 | Right-click -1">
+        <button class="tray-card tier-${ing.tier}" data-ing="${ing.id}" title="Drag up into counter bowl or click +1 | Right-click -1">
           ${count > 0 ? `<span class="scoop-badge">x${count}</span>` : ''}
           <img src="${getIngredientSpriteUrl(ing.id)}" alt="${ing.name}" />
           <div class="tray-name">${ing.zh}<br/>${ing.name}</div>
-          <div class="tray-price">$${ing.pricePer100g.toFixed(2)}/100g</div>
+          <div class="tray-price">$${ing.pricePer100g.toFixed(2)}</div>
         </button>
       `;
     }).join('');
 
     const basketEntries = Object.entries(this.basket.scoops).filter(([, c]) => c > 0);
     const totalScoops = this.getTotalScoops();
-    const bounceClass = this.justDroppedBounce ? 'bounce' : '';
-    this.justDroppedBounce = false;
 
-    const bowlContents =
+    const basketChips =
       basketEntries.length === 0
-        ? `<div style="font-size:10px;color:#ffcdd2;text-align:center;line-height:1.5;">
-             🥣 <strong>YOUR PoV MALA BOWL</strong><br/>
-             Drag ingredients from the chiller<br/>and drop them right in here!
-           </div>`
-        : `<div class="bowl-items-pile">
-            ${basketEntries
-              .map(([id, count]) => {
-                const def = INGREDIENT_MAP[id];
-                return `
-                  <span class="bowl-sprite-chip" data-remove="${id}" title="Click to take 1 scoop out">
-                    <img src="${getIngredientSpriteUrl(id)}" alt="${def.name}" />
-                    <span>x${count}</span>
-                  </span>
-                `;
-              })
-              .join('')}
-          </div>`;
-
-    const baseColorMap: Record<BaseType, string> = {
-      dry:
-        this.basket.selectedSpice === 'dala'
-          ? 'radial-gradient(circle at 50% 58%, #991b1b 0%, #450a0a 56%, #1c2428 57%)'
-          : 'radial-gradient(circle at 50% 58%, #c2410c 0%, #7c2d12 56%, #1c2428 57%)',
-      mala_soup: 'radial-gradient(circle at 50% 58%, #dc2626 0%, #7f1d1d 56%, #1c2428 57%)',
-      tomato: 'radial-gradient(circle at 50% 58%, #f43f5e 0%, #9f1239 56%, #1c2428 57%)',
-      collagen: 'radial-gradient(circle at 50% 58%, #fef3c7 0%, #d97706 56%, #1c2428 57%)',
-    };
+        ? `<span style="font-size:11px;color:#fcd34d;">👆 Drag food with steel tongs up into the counter bowl (or click)</span>`
+        : basketEntries
+            .map(([id, count]) => {
+              const def = INGREDIENT_MAP[id];
+              return `
+                <span class="bowl-sprite-chip" data-remove="${id}" title="Click to remove 1">
+                  <img src="${getIngredientSpriteUrl(id)}" alt="${def.name}" />
+                  <span>${def.name} x${count} ✕</span>
+                </span>
+              `;
+            })
+            .join('');
 
     container.innerHTML = `
-      <div class="pov-chiller-layout">
-        <div class="chiller-case">
-          <div class="tier-header">
-            <span>🥬 $1.80 • 🥩 $2.80 • 🦐 $3.80 / 100g (18 Items)</span>
-            <span>Drag with Steel Tongs or Click (+1)</span>
-          </div>
-          <div class="chiller-grid">${cardsHtml}</div>
+      <div class="chiller-case">
+        <div class="tier-header">
+          <span>🥬 $1.80 • 🥩 $2.80 • 🦐 $3.80 / 100g</span>
+          <span>Right-click tray = -1</span>
         </div>
+        <div class="chiller-grid">${cardsHtml}</div>
+      </div>
 
-        <div class="pov-bowl-zone" id="pov-bowl-zone">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#ffd54f;font-weight:700;">
-            <span>🥣 YOUR BOWL (${BASE_INFO[this.basket.selectedBase].name})</span>
-            <span>${totalScoops} item(s)</span>
-          </div>
-
-          <div class="pov-bowl-visual ${bounceClass}" id="pov-bowl-visual" style="background:${baseColorMap[this.basket.selectedBase]};">
-            ${bowlContents}
-          </div>
-
-          <button class="pixel-btn primary" id="btn-to-scale" style="width:100%;padding:9px;" ${
-            basketEntries.length === 0 ? 'disabled' : ''
-          }>
-            ⚖️ WEIGH BOWL ➔
-          </button>
-        </div>
+      <div class="compact-basket-bar">
+        <div class="bowl-items-pile" style="justify-content:flex-start;flex:1;">${basketChips}</div>
+        <button class="pixel-btn primary" id="btn-to-scale" style="padding:8px 14px;white-space:nowrap;" ${
+          basketEntries.length === 0 ? 'disabled' : ''
+        }>
+          ⚖️ WEIGH BOWL (${totalScoops}) ➔
+        </button>
       </div>
     `;
 
@@ -1034,13 +1007,7 @@ class KopitiamMalaGame {
           if (this.dragMoved && this.dragGhostEl) {
             this.dragGhostEl.style.left = `${me.clientX}px`;
             this.dragGhostEl.style.top = `${me.clientY}px`;
-            const bowlZone = document.getElementById('pov-bowl-zone');
-            if (bowlZone) {
-              const r = bowlZone.getBoundingClientRect();
-              const inside =
-                me.clientX >= r.left && me.clientX <= r.right && me.clientY >= r.top && me.clientY <= r.bottom;
-              bowlZone.classList.toggle('drag-over', inside);
-            }
+            this.isDraggingOverBowl = this.sceneRenderer.isPointOverCounterBowl(me.clientX, me.clientY);
           }
         };
 
@@ -1049,13 +1016,7 @@ class KopitiamMalaGame {
           window.removeEventListener('pointerup', onUp);
           const droppedId = this.dragIngredientId;
           const moved = this.dragMoved;
-          const bowlZone = document.getElementById('pov-bowl-zone');
-          let overBowl = false;
-          if (bowlZone) {
-            const r = bowlZone.getBoundingClientRect();
-            overBowl =
-              ue.clientX >= r.left && ue.clientX <= r.right && ue.clientY >= r.top && ue.clientY <= r.bottom;
-          }
+          const overBowl = this.sceneRenderer.isPointOverCounterBowl(ue.clientX, ue.clientY);
           this.clearDragGhost();
           if (!droppedId) return;
 
@@ -1713,6 +1674,7 @@ class KopitiamMalaGame {
       famousLevel: this.upgrades.bib_gourmand || 0,
       scoopIds: this.getBasketIds(),
       trickCaught: this.basket.trickCaught,
+      isDraggingOverBowl: this.isDraggingOverBowl,
     });
 
     requestAnimationFrame((t) => this.loop(t));

@@ -631,13 +631,14 @@ export class KopitiamSceneRenderer {
 
   private counterShake = 0;
   private bowlBounce = 0;
+  private happyBurstTimer = 0;
   private ghibliBg: HTMLImageElement;
 
   private tableCoords = [
-    { id: 0, x: 75, y: 200 },
-    { id: 1, x: 195, y: 215 },
-    { id: 2, x: 315, y: 200 },
-    { id: 3, x: 430, y: 215 },
+    { id: 0, x: 65, y: 204 },
+    { id: 1, x: 175, y: 218 },
+    { id: 2, x: 285, y: 204 },
+    { id: 3, x: 380, y: 218 },
   ];
 
   constructor(canvas: HTMLCanvasElement) {
@@ -659,21 +660,24 @@ export class KopitiamSceneRenderer {
     this.popups.push({ x: sx, y: sy, text, color, life: 0, maxLife: 68 });
   }
 
-  public triggerDropSplash(color = '#80deea'): void {
+  public triggerDropSplash(color = '#80deea', isMatched = false): void {
     this.bowlBounce = 14;
-    for (let i = 0; i < 18; i++) {
+    if (isMatched) {
+      this.happyBurstTimer = 45;
+    }
+    for (let i = 0; i < 20; i++) {
       const ang = -Math.PI * Math.random();
-      const spd = 2.5 + Math.random() * 5.0;
+      const spd = 2.5 + Math.random() * 5.2;
       this.particles.push({
-        x: 790 + (Math.random() - 0.5) * 65,
-        y: 264,
+        x: 495 + (Math.random() - 0.5) * 70,
+        y: 266,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 1.5,
-        color: i % 2 === 0 ? color : 'rgba(255,255,255,0.85)',
-        size: 3 + Math.random() * 3.5,
+        vy: Math.sin(ang) * spd - 1.6,
+        color: i % 3 === 0 ? '#fde047' : i % 2 === 0 ? color : 'rgba(255,255,255,0.9)',
+        size: 3.5 + Math.random() * 4,
         life: 0,
-        maxLife: 28,
-        gravity: 0.25,
+        maxLife: 30,
+        gravity: 0.24,
       });
     }
   }
@@ -684,18 +688,18 @@ export class KopitiamSceneRenderer {
     for (let i = 0; i < 12; i++) {
       this.tossedFoods.push({
         id: ids[i % ids.length],
-        x: 785 + (Math.random() - 0.5) * 75,
+        x: 495 + (Math.random() - 0.5) * 80,
         y: 255,
         vx: (Math.random() - 0.5) * 4.8,
         vy: -5.5 - Math.random() * 4.8,
-        size: 26 + (i % 3) * 4,
+        size: 28 + (i % 3) * 4,
         rot: Math.random() * Math.PI,
         vrot: (Math.random() - 0.5) * 0.24,
       });
     }
     for (let i = 0; i < 28; i++) {
       this.particles.push({
-        x: 785 + (Math.random() - 0.5) * 80,
+        x: 495 + (Math.random() - 0.5) * 84,
         y: 270,
         vx: (Math.random() - 0.5) * 4.2,
         vy: -3.5 - Math.random() * 5.2,
@@ -706,6 +710,16 @@ export class KopitiamSceneRenderer {
         gravity: -0.05,
       });
     }
+  }
+
+  public isPointOverCounterBowl(clientX: number, clientY: number): boolean {
+    const rect = this.canvas.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return false;
+    }
+    const pxX = ((clientX - rect.left) / rect.width) * this.width;
+    const pxY = ((clientY - rect.top) / rect.height) * this.height;
+    return pxX >= 370 && pxX <= 620 && pxY >= 190 && pxY <= 340;
   }
 
   public getClickedTableId(clientX: number, clientY: number): number | null {
@@ -734,6 +748,7 @@ export class KopitiamSceneRenderer {
     famousLevel: number;
     scoopIds: string[];
     trickCaught: boolean;
+    isDraggingOverBowl?: boolean;
   }): void {
     this.tick++;
     const ctx = this.ctx;
@@ -742,6 +757,7 @@ export class KopitiamSceneRenderer {
     const shakeY = this.counterShake > 0 ? Math.round((Math.random() - 0.5) * 3) : 0;
     if (this.counterShake > 0) this.counterShake--;
     if (this.bowlBounce > 0) this.bowlBounce--;
+    if (this.happyBurstTimer > 0) this.happyBurstTimer--;
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
@@ -850,26 +866,26 @@ export class KopitiamSceneRenderer {
     }
 
     for (let q = Math.min(3, state.queueCount) - 1; q >= 0; q--) {
-      const qx = 835 + q * 34;
+      const qx = 412 - q * 34;
       const qy = 148 + (q % 2) * 8;
-      ctx.fillStyle = 'rgba(30, 27, 46, 0.55)';
+      ctx.fillStyle = 'rgba(30, 27, 46, 0.45)';
       ctx.beginPath();
-      ctx.arc(qx, qy - 16, 13, 0, Math.PI * 2);
+      ctx.arc(qx, qy - 16, 12, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.roundRect(qx - 18, qy, 36, 56, 14);
+      ctx.roundRect(qx - 16, qy, 32, 52, 14);
       ctx.fill();
     }
 
     if (state.currentOrder) {
-      this.drawPovCustomer(ctx, 712, 108, state.currentOrder, state.trickCaught);
+      this.drawPovCustomer(ctx, 495, 112, state.currentOrder, state.trickCaught);
     }
 
-    // 6. FOREGROUND WARM WOOD & STAINLESS PoV COUNTER
+    // 6. FOREGROUND WARM WOOD PoV COUNTER & LIVE BOWL / WOK
     ctx.fillStyle = 'rgba(255, 245, 230, 0.14)';
-    ctx.fillRect(605, 180, 355, 66);
+    ctx.fillRect(360, 182, 275, 64);
     ctx.fillStyle = 'rgba(255, 248, 235, 0.5)';
-    ctx.fillRect(605, 242, 355, 4);
+    ctx.fillRect(360, 242, 275, 4);
 
     const counterGrad = ctx.createLinearGradient(0, 246, 0, 340);
     counterGrad.addColorStop(0, '#b08968');
@@ -880,13 +896,13 @@ export class KopitiamSceneRenderer {
     ctx.fillStyle = 'rgba(255, 237, 213, 0.4)';
     ctx.fillRect(0, 246, this.width, 3);
 
-    // Cute Sleeping/Tail-Swishing Kopitiam Calico Cat on Counter!
-    this.drawKopitiamCat(ctx, 646, 236);
+    // Cute Sleeping/Purring Kopitiam Calico Cat next to your counter bowl!
+    this.drawKopitiamCat(ctx, 348, 242);
 
     // Soft Cool Mist over Chiller
     if (state.activeTab === 'chiller') {
       for (let m = 0; m < 7; m++) {
-        const mx = 50 + ((m * 85 + this.tick * 1.1) % 520);
+        const mx = 40 + ((m * 70 + this.tick * 1.1) % 310);
         const my = 278 + Math.sin(this.tick * 0.07 + m) * 7;
         ctx.fillStyle = 'rgba(236, 254, 255, 0.25)';
         ctx.beginPath();
@@ -895,10 +911,31 @@ export class KopitiamSceneRenderer {
       }
     }
 
+    if (state.activeTab !== 'wok' && !state.isWokActive) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.tick * 0.15);
+      ctx.save();
+      ctx.strokeStyle = state.isDraggingOverBowl
+        ? 'rgba(250, 204, 21, 0.95)'
+        : `rgba(253, 224, 71, ${(0.28 * pulse).toFixed(2)})`;
+      ctx.lineWidth = state.isDraggingOverBowl ? 4 : 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.ellipse(495, 286, 86, 40, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (state.activeTab === 'wok' || state.isWokActive) {
-      this.drawPovWok(ctx, 790, 288, state.isWokActive, state.selectedBase, state.selectedSpice, state.scoopIds);
+      this.drawPovWok(ctx, 495, 288, state.isWokActive, state.selectedBase, state.selectedSpice, state.scoopIds);
     } else {
-      this.drawPovRedBasket(ctx, 790, 284 - Math.floor(this.bowlBounce * 0.8), state.scoopIds);
+      this.drawPovRedBasket(
+        ctx,
+        495,
+        284 - Math.floor(this.bowlBounce * 0.8),
+        state.scoopIds,
+        state.selectedBase,
+        state.selectedSpice
+      );
     }
 
     // 7. Tossed Ingredient Sprites, Particles & Popups
@@ -989,58 +1026,98 @@ export class KopitiamSceneRenderer {
     ctx.lineTo(x + 18, y - 10 + breathe);
     ctx.fill();
 
-    // Closed happy eyes & blush
+    // Closed happy eyes, floating Zzz/heart, & blush
     ctx.strokeStyle = '#451a03';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(x + 7, y - 4 + breathe, 2.2, 0, Math.PI);
+    ctx.arc(x + 7, y - 4 + breathe, 2.5, 0, Math.PI);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(x + 14, y - 4 + breathe, 2.2, 0, Math.PI);
+    ctx.arc(x + 14, y - 4 + breathe, 2.5, 0, Math.PI);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 138, 128, 0.7)';
+    ctx.fillStyle = 'rgba(255, 138, 128, 0.78)';
     ctx.beginPath();
-    ctx.arc(x + 5, y - 1 + breathe, 2, 0, Math.PI * 2);
-    ctx.arc(x + 16, y - 1 + breathe, 2, 0, Math.PI * 2);
+    ctx.arc(x + 5, y - 1 + breathe, 2.4, 0, Math.PI * 2);
+    ctx.arc(x + 16, y - 1 + breathe, 2.4, 0, Math.PI * 2);
     ctx.fill();
+    if (this.happyBurstTimer > 0) {
+      ctx.fillStyle = '#fb7185';
+      ctx.font = 'bold 12px Inter, sans-serif';
+      ctx.fillText('♥', x + 20, y - 16 - (45 - this.happyBurstTimer) * 0.3);
+    } else if (this.tick % 90 < 55) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.85)';
+      ctx.font = 'bold 10px Inter, sans-serif';
+      ctx.fillText('z', x + 20, y - 14 - (this.tick % 90) * 0.15);
+    }
     ctx.restore();
   }
 
-  private drawPovRedBasket(ctx: CanvasRenderingContext2D, cx: number, cy: number, scoopIds: string[]): void {
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  private drawPovRedBasket(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    scoopIds: string[],
+    base: BaseType,
+    spice: SpiceLevel
+  ): void {
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 32, 66, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 34, 72, 13, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#7f1d1d';
+    const brothGrad = ctx.createRadialGradient(cx - 10, cy - 10, 4, cx, cy - 8, 66);
+    if (base === 'collagen') {
+      brothGrad.addColorStop(0, '#fffbeb');
+      brothGrad.addColorStop(0.75, '#fde68a');
+      brothGrad.addColorStop(1, '#d97706');
+    } else if (base === 'tomato') {
+      brothGrad.addColorStop(0, '#fb7185');
+      brothGrad.addColorStop(0.75, '#e11d48');
+      brothGrad.addColorStop(1, '#881337');
+    } else if (base === 'mala_soup') {
+      brothGrad.addColorStop(0, '#ef4444');
+      brothGrad.addColorStop(0.7, '#991b1b');
+      brothGrad.addColorStop(1, '#450a0a');
+    } else {
+      brothGrad.addColorStop(0, spice === 'dala' ? '#dc2626' : '#ea580c');
+      brothGrad.addColorStop(0.75, '#7f1d1d');
+      brothGrad.addColorStop(1, '#450a0a');
+    }
+    ctx.fillStyle = brothGrad;
     ctx.beginPath();
-    ctx.ellipse(cx, cy - 8, 62, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy - 8, 66, 20, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Actual HD Shaded Food Images piled inside basket!
-    const count = Math.min(10, scoopIds.length);
+    const count = Math.min(12, scoopIds.length);
     for (let i = 0; i < count; i++) {
       const img = getIngredientImage(scoopIds[i]);
       if (!img) continue;
-      const ix = cx - 36 + ((i * 22) % 72);
-      const iy = cy - 16 - Math.floor(i / 4) * 8;
-      ctx.drawImage(img, ix - 14, iy - 14, 28, 28);
+      const ix = cx - 40 + ((i * 22) % 80);
+      const iy = cy - 15 - Math.floor(i / 4) * 8;
+      ctx.drawImage(img, ix - 15, iy - 15, 30, 30);
     }
 
-    const bg = ctx.createLinearGradient(cx, cy - 6, cx, cy + 32);
+    const bg = ctx.createLinearGradient(cx, cy - 6, cx, cy + 34);
     bg.addColorStop(0, '#ef4444');
     bg.addColorStop(1, '#b91c1c');
     ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.moveTo(cx - 62, cy - 8);
-    ctx.lineTo(cx + 62, cy - 8);
-    ctx.lineTo(cx + 50, cy + 30);
-    ctx.lineTo(cx - 50, cy + 30);
+    ctx.moveTo(cx - 66, cy - 8);
+    ctx.lineTo(cx + 66, cy - 8);
+    ctx.lineTo(cx + 52, cy + 32);
+    ctx.lineTo(cx - 52, cy + 32);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5;
     ctx.stroke();
+
+    if (scoopIds.length === 0) {
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.92)';
+      ctx.font = 'bold 12px Inter, sans-serif';
+      ctx.fillText('DROP HERE 🥣', cx - 42, cy + 16);
+    }
   }
 
   private drawPovWok(
@@ -1373,6 +1450,19 @@ export class KopitiamSceneRenderer {
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 12px Inter, sans-serif';
       ctx.fillText('👀', x + 46, y + 16);
+    }
+
+    // Cute Floating Emotion Sparkles / Hearts when happy!
+    if (this.happyBurstTimer > 0) {
+      const lift = (45 - this.happyBurstTimer) * 0.5;
+      ctx.fillStyle = '#f472b6';
+      ctx.font = 'bold 16px Inter, sans-serif';
+      ctx.fillText('♥ ✨', x - 18, y - 10 - lift);
+    } else if (patRatio > 0.65 && this.tick % 120 < 75) {
+      const floatY = Math.sin(this.tick * 0.08) * 3;
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.9)';
+      ctx.font = 'bold 13px Inter, sans-serif';
+      ctx.fillText('♪', x - 18, y - 6 + floatY);
     }
 
     ctx.restore();

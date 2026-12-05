@@ -230,12 +230,12 @@ body {
   padding: 2px 6px;
 }
 
-/* Customer Speech Bubble & Order Overlay right next to customer inside PoV scene */
+/* Customer Speech Bubble & Order Overlay on RIGHT side pointing left to customer */
 .customer-speech-card {
   position: absolute;
   top: 10px;
-  left: 34%;
-  width: 320px;
+  right: 12px;
+  width: 345px;
   max-width: calc(100% - 24px);
   background: rgba(255, 250, 240, 0.94);
   backdrop-filter: blur(6px);
@@ -253,11 +253,11 @@ body {
 .customer-speech-card::after {
   content: '';
   position: absolute;
-  right: -12px;
-  top: 42px;
-  border-width: 8px 0 8px 12px;
+  left: -12px;
+  top: 48px;
+  border-width: 8px 12px 8px 0;
   border-style: solid;
-  border-color: transparent transparent transparent rgba(255, 250, 240, 0.95);
+  border-color: transparent rgba(255, 250, 240, 0.95) transparent transparent;
 }
 
 @media (max-width: 860px) {
@@ -513,13 +513,25 @@ body {
 
 .chiller-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(9, 1fr);
   gap: 6px;
+}
+
+.compact-basket-bar {
+  background: rgba(30, 20, 18, 0.85);
+  border: 2px solid #8c6244;
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 @media (max-width: 820px) {
   .chiller-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(6, 1fr);
   }
 }
 
