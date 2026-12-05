@@ -502,15 +502,15 @@ class KopitiamMalaGame {
     }
 
     if (missingCount === 0 && extraCount === 0) {
-      notes.push('✅ Exact chiller ingredients picked!');
+      notes.push('✅ Swee lah! Exact chiller picks!');
       tip += 1.2;
     } else {
       if (missingCount > 0) {
-        notes.push(`❌ Forgot ${missingCount} scoop(s) of requested items`);
+        notes.push(`❌ Alamak, forgot ${missingCount} scoop(s) leh`);
         scorePoints -= missingCount * 18;
       }
       if (extraCount > 0) {
-        notes.push(`⚠️ Added ${extraCount} unrequested scoop(s)`);
+        notes.push(`⚠️ Eh, added ${extraCount} extra scoop(s) lor`);
         scorePoints -= extraCount * 12;
       }
     }
@@ -641,16 +641,16 @@ class KopitiamMalaGame {
 
     this.sceneRenderer.addPopup(275, 65, `+$${totalEarned.toFixed(2)}`, '#ffd54f');
 
-    let reaction = 'Steady lah boss, shiok Mala! Confirm come back again!';
+    let reaction = 'Steady lah boss, shiok Mala! Confirm plus chop come back again!';
     if (this.basket.trickCaught) {
-      reaction = 'OI UNCLE! You splash chiller water on scale right?! Put on Complaint SG Facebook!';
+      reaction = 'OI UNCLE! You splash chiller water on scale right?! Walao eh, report you on Stomp ah!';
     } else if (stars === 5) {
       reaction =
         order.archetype === 'food_critic'
-          ? '5/5 STARS!! Best Wok Hei Mala in Singapore—posting to 80k followers now!'
-          : 'WAH POWER SIA!! Wok Hei solid, spice shiok, confirm bring whole kampung!';
+          ? 'WAH 5/5 STARS SIA!! Best Wok Hei Mala in Singapore—confirm viral on TikTok tonight!'
+          : 'POWER LAH BOSS!! Wok Hei solid, spice shiok until shiok, confirm jio whole kampung come!';
     } else if (stars <= 2) {
-      reaction = 'Walao eh uncle, cook until all wrong sia... next time go Chinatown eat better.';
+      reaction = 'Walao eh uncle, cook until all haywire sia... next time I go Chinatown eat better lor.';
     }
 
     this.lastReceipt = {
@@ -1298,12 +1298,9 @@ class KopitiamMalaGame {
               ${r.notes.map((n) => `<div>• ${n}</div>`).join('')}
             </div>
 
-            <div id="receipt-reaction-text" style="background:#fff3cd;border:1px solid #bcaaa4;padding:6px;margin-bottom:6px;font-style:italic;">
+            <div id="receipt-reaction-text" style="background:#fff3cd;border:1px solid #bcaaa4;padding:8px;margin-bottom:10px;font-style:italic;border-radius:8px;">
               "${r.reaction}"
             </div>
-            <button class="pixel-btn" id="btn-speak-receipt" style="width:100%;margin-bottom:8px;font-size:11px;">
-              🔊 SPEAK CUSTOMER REVIEW (GEMINI VOICE)
-            </button>
 
             <div class="receipt-row" style="font-size:26px;font-weight:bold;">
               <span>NET EARNED:</span>
@@ -1330,30 +1327,6 @@ class KopitiamMalaGame {
       });
 
       document.getElementById('btn-next-order')!.addEventListener('click', () => this.dismissReceipt());
-      document.getElementById('btn-speak-receipt')!.addEventListener('click', async (e) => {
-        const btn = e.currentTarget as HTMLButtonElement;
-        btn.disabled = true;
-        btn.textContent = '🔊 Generating Gemini Voice...';
-        try {
-          const res = await fetch('/api/tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: this.lastReceipt?.reaction || r.reaction, voiceName: 'Puck' }),
-          });
-          const data = await res.json();
-          if (data?.audioDataUrl) {
-            const audio = new Audio(data.audioDataUrl);
-            await audio.play();
-            btn.textContent = '🔊 Played!';
-          } else {
-            btn.textContent = '🔊 Voice unavailable';
-          }
-        } catch {
-          btn.textContent = '🔊 Voice unavailable';
-        } finally {
-          btn.disabled = false;
-        }
-      });
       return;
     }
 

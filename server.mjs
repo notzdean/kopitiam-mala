@@ -92,7 +92,7 @@ async function handleGeminiReview(req, res) {
     const payload = JSON.parse((await readBody(req)) || '{}');
     const prompt = `You are ${payload.customerName} (${payload.customerTitle}) at a Singapore kopitiam Mala Xiang Guo stall (${payload.location}).
 You just ate the Mala bowl cooked for you. Stars: ${payload.stars}/5. Spice: ${payload.spice}. Wok: ${payload.wokQuality}. Scale trick caught: ${payload.trickCaught ? 'YES' : 'No'}. Notes: ${(payload.notes || []).join('; ')}.
-Write a 1-sentence, punchy, authentic Singlish reaction (max 22 words). No hashtags.`;
+Reply in 100% authentic, expressive Singlish (use lah, sia, leh, lor, hor, shiok, steady, walao naturally). Max 20 words, 1 punchy sentence, no hashtags.`;
 
     const data = await callGemini('gemini-3.5-flash-lite', {
       contents: [{ parts: [{ text: prompt }] }],

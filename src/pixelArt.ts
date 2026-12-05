@@ -594,15 +594,28 @@ export class KopitiamSceneRenderer {
       ctx.fillRect(0, 0, this.width, 255);
     }
 
-    // Floating warm Ghibli firefly / lantern motes
+    // Floating warm Ghibli firefly motes & drifting petals
     for (let s = 0; s < 16; s++) {
-      const sx = (s * 67 + this.tick * 0.3) % this.width;
+      const sx = (s * 67 + this.tick * 0.35) % this.width;
       const sy = 40 + ((s * 31) % 180) + Math.sin(this.tick * 0.05 + s) * 8;
       const twinkle = 0.25 + 0.55 * Math.abs(Math.sin(this.tick * 0.04 + s));
       ctx.fillStyle = `rgba(255, 236, 179, ${twinkle.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(sx, sy, s % 3 === 0 ? 2.5 : 1.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+    for (let p = 0; p < 8; p++) {
+      const pxPos = (p * 130 + this.tick * 0.75) % (this.width + 40) - 20;
+      const pyPos = ((p * 47 + this.tick * 0.45) % 230);
+      const rot = this.tick * 0.04 + p;
+      ctx.save();
+      ctx.translate(pxPos, pyPos);
+      ctx.rotate(rot);
+      ctx.fillStyle = p % 2 === 0 ? 'rgba(255, 205, 210, 0.72)' : 'rgba(253, 230, 138, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Swaying Ghibli Paper Lanterns along top eaves
@@ -980,6 +993,15 @@ export class KopitiamSceneRenderer {
       ctx.beginPath();
       ctx.arc(x + 10, y + 2, 10, 0, Math.PI);
       ctx.fill();
+      // Rising Ghibli bowl steam wisps
+      for (let st = 0; st < 2; st++) {
+        const syOff = ((this.tick * 0.5 + st * 12) % 22);
+        const sxOff = Math.sin(this.tick * 0.08 + st * 2) * 3;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 - syOff / 42).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(x + 10 + sxOff, y - 4 - syOff, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (table.status === 'choped') {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(x - 2, y - 4, 22, 10);
@@ -1027,6 +1049,9 @@ export class KopitiamSceneRenderer {
 
     ctx.save();
     ctx.translate(0, bob);
+    ctx.shadowColor = 'rgba(20, 12, 10, 0.35)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
 
     // Shoulders & Torso
     ctx.fillStyle = ap.shirt;
