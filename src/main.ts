@@ -1,4 +1,5 @@
 import { sfx } from './audio';
+import { HandGestureController } from './handControl';
 import {
   BASE_INFO,
   DRINK_INFO,
@@ -81,17 +82,46 @@ class KopitiamMalaGame {
     },
   ];
   private chatLoading = false;
+  private handControl!: HandGestureController;
 
   private lastFrameTime = performance.now();
 
   constructor(root: HTMLElement) {
     this.root = root;
+    this.handControl = new HandGestureController({
+      onWokWave: () => {
+        if (this.activeTab === 'wok' && this.currentOrder) {
+          if (!this.isWokCooking) this.startWokIgnite();
+          else this.finishWokAndServe();
+        }
+      },
+      onThumbsUp: () => {
+        if (this.showIntroModal) {
+          document.getElementById('btn-start-game')?.click();
+        } else if (this.lastReceipt) {
+          this.dismissReceipt();
+        } else if (this.activeTab === 'wok' && this.currentOrder) {
+          if (!this.isWokCooking) this.startWokIgnite();
+          else this.finishWokAndServe();
+        }
+      },
+      onStatusChange: (active, label) => {
+        const btn = document.getElementById('btn-hand-mode');
+        if (btn) {
+          btn.textContent = label;
+          btn.classList.toggle('success', active);
+        }
+      },
+    });
     this.buildShell();
     this.bindKeyboard();
     requestAnimationFrame((t) => this.loop(t));
   }
 
   private switchActivity(act: 'mala' | 'photobooth'): void {
+    if (act === 'photobooth' && this.handControl.isActive()) {
+      this.handControl.stop();
+    }
     this.activeActivity = act;
     document.querySelectorAll('.activity-tab').forEach((b) => {
       b.classList.toggle('active', (b as HTMLElement).dataset.activity === act);
@@ -142,6 +172,7 @@ class KopitiamMalaGame {
           <div class="stat-pill" id="hud-shift">🍜 0 / 5</div>
         </div>
         <div class="hud-controls">
+          <button class="pixel-btn" id="btn-hand-mode" title="Control with hand gestures via webcam">🖐️ Hand Mode</button>
           <button class="pixel-btn" id="btn-bgm">🎵 BGM: OFF</button>
           <button class="pixel-btn" id="btn-sfx">🔊 SFX</button>
           <button class="pixel-btn gold" id="btn-shop">🏪 STALL SHOP</button>
@@ -192,6 +223,10 @@ class KopitiamMalaGame {
       if (tableId !== null) {
         this.handleTableClick(tableId);
       }
+    });
+
+    document.getElementById('btn-hand-mode')!.addEventListener('click', () => {
+      this.handControl.toggle();
     });
 
     document.getElementById('btn-bgm')!.addEventListener('click', (e) => {

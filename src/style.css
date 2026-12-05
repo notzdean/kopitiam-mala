@@ -1134,3 +1134,82 @@ body {
   padding: 6px 10px;
   font-size: 12px;
 }
+
+/* Hands-Free Webcam Hand Gesture HUD & Virtual Cursor */
+.hand-hud-box {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 90;
+  width: 196px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid #4ade80;
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hand-hud-title {
+  font-size: 9px;
+  color: #86efac;
+  font-weight: 700;
+  text-align: center;
+}
+
+.hand-hud-view {
+  position: relative;
+  width: 180px;
+  height: 135px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+}
+
+.hand-hud-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.hand-hud-view canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.hand-hud-gesture {
+  font-size: 10px;
+  color: #fde047;
+  text-align: center;
+  font-weight: 700;
+}
+
+.hand-virtual-cursor {
+  position: fixed;
+  z-index: 9998;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(74, 222, 128, 0.25);
+  border: 2px solid #4ade80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.6);
+  transition: transform 0.08s;
+}
+
+.hand-virtual-cursor.pinched {
+  background: rgba(250, 204, 21, 0.35);
+  border-color: #facc15;
+  transform: translate(-50%, -50%) scale(0.85);
+}
